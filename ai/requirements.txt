@@ -1,0 +1,17 @@
+# --- Núcleo (obligatorio) ---
+numpy
+scikit-learn
+rdflib
+PyMuPDF
+httpx
+sentence-transformers      # requiere torch (ver README: instalar la versión CPU primero)
+
+# --- Opcionales ---
+py3langid                  # detección de idioma (Python puro, modelo incluido)
+babel                      # nombres de idiomas, países y meses en cualquier idioma (CLDR; Python puro)
+langdetect                 # respaldo de idioma (si falta todo, se usa un detector por stopwords)
+gliner                     # NER zero-shot en CPU para autores/organizaciones (flag --ner)
+# OCR (flag --ocr): usa el programa Tesseract a través de PyMuPDF; no requiere paquete pip (ver README).
+openpyxl                   # libro de referencia books/gold/referencia.xlsx (python -m udc_ai reference)
+# GPU (DEVICE_MODE auto / gpu; ver README, «CPU o GPU»): torch con CUDA en lugar del de CPU y, para auto,
+# nvidia-ml-py (uso de la tarjeta y procesos de otros):  pip install nvidia-ml-py

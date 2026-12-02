@@ -1,0 +1,102 @@
+{
+  "about": "Test cases of the UDC syntax check. The library server and the AI service (shared/python/udc_core/syntax.py) and the app (client/app/lib/core/udc_syntax.dart) must all give these answers: their tests read this file. 'bad': [text, position of the error (0 = first character), message in English].",
+  "good": [
+    "004.8",
+    "004.8:61(460)=134.2",
+    "94(410)\"19\"(075)",
+    "622.341.1/.2",
+    "37:[2+4]",
+    "(410)94\"19\"",
+    "599.744.212.017.7\"327.502\"",
+    "338.48(734.211.4)\"197\"(084.3)(0.034.2PDF)",
+    "622.341.1*Fe2O3",
+    "622.341.1GOE",
+    "329.17`23`12",
+    "811.134.2'342",
+    "=112.2:791.221.9",
+    "62-1",
+    "61-053.2",
+    "(=1:366)",
+    "94(4/9)",
+    "622.341.1::338.124.4",
+    "94(100)\"19/...\"",
+    "579.852.11B.anth",
+    "-05"
+  ],
+  "bad": [
+    {
+      "text": "004..8",
+      "start": 3,
+      "message": "A point must be followed by digits"
+    },
+    {
+      "text": "004.",
+      "start": 3,
+      "message": "A point must be followed by digits"
+    },
+    {
+      "text": "61(460",
+      "start": 2,
+      "message": "The \"(\" is never closed"
+    },
+    {
+      "text": "61)",
+      "start": 2,
+      "message": "\")\" has no \"(\" before it"
+    },
+    {
+      "text": "61::",
+      "start": 2,
+      "message": "The sign \"::\" must be followed by a number"
+    },
+    {
+      "text": ":61",
+      "start": 0,
+      "message": "A number is missing before \":\""
+    },
+    {
+      "text": "61+:62",
+      "start": 3,
+      "message": "Two signs in a row"
+    },
+    {
+      "text": "37[2+4]",
+      "start": 2,
+      "message": "A sign (+ / : ::) is missing before \"[\""
+    },
+    {
+      "text": "-1",
+      "start": 0,
+      "message": "A special auxiliary (-1 to -9) goes after a number"
+    },
+    {
+      "text": "=...-23",
+      "start": 1,
+      "message": "Replace \"...\" with a number"
+    },
+    {
+      "text": "61 62",
+      "start": 2,
+      "message": "Spaces are not used inside a UDC number"
+    },
+    {
+      "text": "61x",
+      "start": 2,
+      "message": "\"x\" is not used in UDC numbers"
+    },
+    {
+      "text": "94\"19",
+      "start": 2,
+      "message": "The quotation mark is never closed"
+    },
+    {
+      "text": "61()",
+      "start": 2,
+      "message": "Empty parentheses"
+    }
+  ],
+  "list": {
+    "text": "53 ; 61(460",
+    "start": 7
+  }
+}

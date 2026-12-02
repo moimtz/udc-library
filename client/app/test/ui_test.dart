@@ -1,0 +1,704 @@
+// Widget tests without a server: the screens are drawn with sample data at laptop and phone sizes, in English
+// and Spanish. Any overflow (the red stripes) or exception fails the test.
+//
+// Run inside client/build after client/setup.ps1:  flutter test
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:udc_library/core/api.dart';
+import 'package:udc_library/core/app_state.dart';
+import 'package:udc_library/core/i18n.dart';
+import 'package:udc_library/core/keyboard.dart';
+import 'package:udc_library/core/models.dart';
+import 'package:udc_library/core/theme.dart';
+import 'package:udc_library/core/udc_notation.dart';
+import 'package:udc_library/core/udc_syntax.dart';
+import 'package:udc_library/core/uploads.dart';
+import 'package:udc_library/screens/home.dart';
+import 'package:udc_library/screens/item_form.dart';
+import 'package:udc_library/screens/login.dart';
+import 'package:udc_library/screens/settings.dart';
+import 'package:udc_library/screens/trash.dart';
+import 'package:udc_library/widgets/search_panel.dart';
+import 'package:udc_library/widgets/compact_dropdown.dart';
+import 'package:udc_library/widgets/udc_builder.dart';
+import 'package:udc_library/widgets/udc_tree_view.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+UdcNode node(String code, String? parent, String en, {String? es, int ord = 0, String? type, bool info = false}) =>
+    UdcNode(code, parent, {'en': en, if (es != null) 'es': es}, ord, 0, 0, type: type, hasInfo: info);
+
+UdcIndex sampleTree() {
+  final nodes = <UdcNode>[
+    node('0', null, 'Science and knowledge. Organization. Computer science. Information. Documentation', es: 'Ciencia', ord: 1),
+    node('00', '0', 'Prolegomena. Fundamentals of knowledge and culture', ord: 2),
+    node('004', '00', 'Computer science and technology. Computing', ord: 3, info: true),
+    node('004.8', '004', 'Artificial intelligence', es: 'Inteligencia artificial', ord: 4),
+    node('6', null, 'Applied sciences. Medicine. Technology', ord: 5),
+    node('61', '6', 'Medical sciences', es: 'Ciencias médicas', ord: 6),
+    node('62', '6', 'Engineering. Technology in general', ord: 7),
+    node('62-1', '62', 'General characteristics of machines', ord: 8),
+    node('(4)', null, 'Europe', ord: 9),
+    node('(46)', '(4)', 'Iberian Peninsula', ord: 10),
+    node('(460)', '(46)', 'Spain', es: 'España', ord: 11),
+    node(':', null, 'Simple relation', ord: 12),
+    node('=1', null, 'Indo-European languages', ord: 14),
+    node('=...-23', null, 'Living languages', ord: 15),
+    node('+, /', null, 'Table 1a - Connecting symbols. Coordination. Extension', ord: 13),
+  ];
+  // a very deep branch with long names (narrow panes used to overflow)
+  var parent = '62';
+  for (var i = 1; i <= 14; i++) {
+    final code = '62${'1' * i}';
+    nodes.add(node(code, parent, 'A very long class name number $i that does not fit in a narrow pane at all', ord: 20 + i));
+    parent = code;
+  }
+  return UdcIndex(nodes);
+}
+
+Item sampleItem(int id, {bool manyAuthors = false}) => Item.fromJson({
+      'id': id,
+      'citekey': 'k$id',
+      'item_type': 'book',
+      'title': 'A rather long title about neural networks and their use in medicine, with a subtitle that goes on $id',
+      'year': 2010,
+      'fields': {'title': 'Neural networks $id', 'publisher': 'UNAM'},
+      'creators': [
+        for (var i = 0; i < (manyAuthors ? 9 : 1); i++)
+          {'creator_type': 'author', 'first_name': 'Ana', 'last_name': 'Pérez-González $i', 'confirmed': true}
+      ],
+      'creators_text': manyAuthors ? 'Many authors' : 'Pérez-González 0, Ana',
+      'udc': [
+        {'notation': '004.8:61(460)=134.2', 'source': 'manual', 'confirmed': true}
+      ],
+      'udc_text': '004.8:61(460)=134.2',
+      'attachments': [
+        {'id': id * 10, 'role': 'main', 'filename': 'perez2010neural.pdf', 'size': 123456, 'pages': 300},
+        {'id': id * 10 + 1, 'role': 'supplementary', 'label': 'Solutions manual with a long label', 'size': 1000, 'pages': 2},
+      ],
+      'notes': [
+        {'id': 1, 'body': 'Chapter 3 is the important one.'}
+      ],
+      'added_at': '2026-11-25T14:03:00Z',
+    });
+
+Future<AppState> makeState() async {
+  SharedPreferences.setMockInitialValues({});
+  final s = AppState();
+  s.prefs = await SharedPreferences.getInstance();
+  s.user = UserInfo(1, 'ed', 'editor', false);
+  s.udc = sampleTree();
+  s.results = [sampleItem(1, manyAuthors: true), sampleItem(2), sampleItem(3)];
+  s.total = 3;
+  s.booting = false;
+  return s;
+}
+
+Widget app(AppState s, Widget home, {List<NavigatorObserver> observers = const []}) =>
+    ChangeNotifierProvider.value(
+      value: s,
+      child: MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: home,
+        navigatorObservers: observers,
+        builder: (context, child) => TapOutsideClosesKeyboard(child: child!), // as in main.dart
+      ),
+    );
+
+Future<void> setSize(WidgetTester t, Size size) async {
+  t.view.physicalSize = size;
+  t.view.devicePixelRatio = 1.0;
+  addTearDown(t.view.resetPhysicalSize);
+  addTearDown(t.view.resetDevicePixelRatio);
+}
+
+/// A server whose uploads advance only when the test says so (no real time involved).
+class StepUploadApi extends ApiClient {
+  StepUploadApi() : super('http://fake');
+  final List<String> started = [];
+  void Function(int sent, int total)? _progress;
+  Completer<Map<String, dynamic>>? _answer;
+  UploadCancel? _cancel;
+
+  @override
+  Future<Map<String, dynamic>> upload(String path, String filename,
+      {void Function(int sent, int total)? onProgress, UploadCancel? cancel}) {
+    started.add(filename);
+    _progress = onProgress;
+    _cancel = cancel;
+    _answer = Completer();
+    return _answer!.future;
+  }
+
+  void send(int sent) => _progress?.call(sent, 1000000);
+  void finish() => _answer!.complete({'temp_id': 't-${started.last}'});
+  bool get cancelled => _cancel?.cancelled ?? false;
+}
+
+/// A server that answers from memory: restore works (after a short wait), delete fails.
+class FakeApi extends ApiClient {
+  FakeApi() : super('http://fake');
+  @override
+  Future<List<Item>> trash() async => [sampleItem(7), sampleItem(8)];
+  @override
+  Future<void> restore(int id) => Future.delayed(const Duration(milliseconds: 100));
+  @override
+  Future<void> deleteForever(int id) async => throw ApiException(500, 'The server is on fire.');
+  @override
+  Future<Uint8List> udcTreeBytes() async => Uint8List.fromList(utf8.encode('{"nodes": [], "unclassified": 0}'));
+  @override
+  Future<Map<String, dynamic>> stats() async => {};
+  @override
+  Future<ItemsPage> items(Map<String, String> q) async => ItemsPage(0, []);
+}
+
+void main() {
+  test('UDC numbers are split and explained', () {
+    final parts = tokenizeUdc('004.8:61(460)=134.2"18"62-1');
+    expect(parts.map((p) => p.text), ['004.8', ':', '61', '(460)', '=134.2', '"18"', '62', '-1']);
+    final m = explainUdc(sampleTree(), '004.8:61(460.1)', 'en');
+    expect(m[0].label, 'Artificial intelligence');
+    expect(m[1].label, 'Simple relation');
+    expect(m[3].code, '(460)');
+    expect(m[3].exact, false); // (460.1) is more specific than the tree
+  });
+
+  test('UDC syntax: the cases shared with the server (shared/contracts/udc_syntax_cases.json)', () {
+    // the repository root is a few folders up (client/app or client/build)
+    var dir = Directory.current;
+    File? file;
+    for (var i = 0; i < 6 && file == null; i++) {
+      final f = File('${dir.path}/shared/contracts/udc_syntax_cases.json');
+      if (f.existsSync()) file = f;
+      dir = dir.parent;
+    }
+    expect(file, isNotNull, reason: 'shared/contracts/udc_syntax_cases.json not found');
+    final cases = jsonDecode(file!.readAsStringSync()) as Map<String, dynamic>;
+    for (final g in (cases['good'] as List).cast<String>()) {
+      expect(checkUdcSyntax(g), isNull, reason: '$g: ${checkUdcSyntax(g)?.message}');
+    }
+    for (final c in (cases['bad'] as List).cast<Map<String, dynamic>>()) {
+      final e = checkUdcSyntax(c['text'] as String);
+      expect(e?.start, c['start'], reason: c['text'] as String);
+      expect(e?.message, c['message'], reason: c['text'] as String);
+    }
+    final l = cases['list'] as Map<String, dynamic>;
+    expect(checkUdcList(l['text'] as String)?.start, l['start']);
+  });
+
+  testWidgets('search: a badly written UDC number shows the error under the box', (t) async {
+    await setSize(t, const Size(1366, 768));
+    final s = await makeState();
+    await t.pumpWidget(app(s, const HomeScreen()));
+    await t.pump();
+    s.udcController.text = '61(460';
+    await t.pump();
+    expect(find.text('The "(" is never closed (character 3)'), findsOneWidget);
+    s.udcController.text = '61(460)';
+    await t.pump();
+    expect(find.textContaining('never closed'), findsNothing);
+  });
+
+  for (final lang in ['en', 'es']) {
+    for (final size in [const Size(1366, 768), const Size(1000, 700), const Size(390, 844), const Size(320, 640)]) {
+      testWidgets('home $lang ${size.width.toInt()}x${size.height.toInt()}', (t) async {
+        setUiLang(lang);
+        await setSize(t, size);
+        final s = await makeState();
+        s.expanded.addAll(s.udc.expandable);
+        await t.pumpWidget(app(s, const HomeScreen()));
+        await t.pump();
+        if (size.width >= kWideLayout) {
+          // open a card with its UDC breakdown, supplementary file, notes and buttons
+          s.toggleItem(1);
+          await t.pump(const Duration(milliseconds: 300));
+          s.selectAll(true);
+          await t.pump();
+          expect(find.textContaining(lang == 'es' ? 'seleccionado' : 'selected'), findsWidgets);
+          // drag the divider
+          s.previewTreeWidth(600);
+          await t.pump();
+        }
+        expect(t.takeException(), isNull);
+        setUiLang('en');
+      });
+    }
+  }
+
+  for (final pal in kPalettes) {
+    for (final b in Brightness.values) {
+      testWidgets('palette ${pal.id} ${b.name}', (t) async {
+        await setSize(t, const Size(1366, 768));
+        final s = await makeState();
+        s.toggleItem(1);
+        await t.pumpWidget(ChangeNotifierProvider.value(
+            value: s, child: MaterialApp(theme: buildTheme(b, pal), home: const HomeScreen())));
+        await t.pump(const Duration(milliseconds: 300));
+        expect(t.takeException(), isNull);
+      });
+    }
+  }
+
+  testWidgets('search panel: boxes of the same height, text centred', (t) async {
+    await setSize(t, const Size(1366, 768));
+    final s = await makeState();
+    s.searchController.text = 'redes';
+    await t.pumpWidget(app(s, const HomeScreen()));
+    await t.pump();
+    final panel = find.byType(SearchPanel);
+    final fields = find.descendant(of: panel, matching: find.byType(TextField));
+    expect(fields, findsNWidgets(2));
+    for (final f in fields.evaluate()) {
+      // the frame drawn around the field (a Container of kControlHeight)
+      final box = t.getRect(find.ancestor(of: find.byWidget(f.widget), matching: find.byType(Container)).first);
+      expect(box.height, kControlHeight);
+      final text = t.getRect(find.descendant(of: find.byWidget(f.widget), matching: find.byType(EditableText)));
+      expect((text.center.dy - box.center.dy).abs(), lessThan(1.5), reason: 'text centred in its box');
+    }
+    final picker = t.getRect(find.ancestor(of: find.text('All fields'), matching: find.byType(Container)).first);
+    expect(picker.height, kControlHeight); // "Field" as high as the search boxes
+    final udcBox = t.getRect(find.ancestor(of: fields.first, matching: find.byType(Container)).first);
+    final checks = find.descendant(of: panel, matching: find.byType(SmallCheckbox));
+    expect(t.getSize(checks.first).height, lessThan(udcBox.height));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('trash: spinner, then the result; errors offer to try again', (t) async {
+    await setSize(t, const Size(1000, 700));
+    final s = await makeState();
+    s.api = FakeApi();
+    await t.pumpWidget(app(s, const TrashScreen()));
+    await t.pump();
+    await t.pump();
+    expect(find.text('Restore'), findsNWidgets(2));
+    await t.tap(find.text('Restore').first);
+    await t.pump(const Duration(milliseconds: 30));
+    expect(find.text('Restoring...'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await t.pump(const Duration(milliseconds: 150));
+    await t.pump(const Duration(milliseconds: 200));
+    expect(find.text('Restored'), findsOneWidget);
+    await t.pump(const Duration(milliseconds: 1500));
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('Restore'), findsOneWidget); // the restored row folded away
+    // permanent delete: confirmation, then the server's error and "Try again" in the row
+    await t.tap(find.text('Delete'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Delete permanently').last);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.text('The server is on fire.'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('tree: "Table 1a" in grey bold, no dash', (t) async {
+    await setSize(t, const Size(1366, 768));
+    final s = await makeState();
+    await t.pumpWidget(app(s, const HomeScreen()));
+    await t.pump();
+    final rich = t
+        .widgetList<RichText>(find.byType(RichText))
+        .map((r) => r.text.toPlainText())
+        .where((x) => x.contains('Table 1a'));
+    expect(rich, isNotEmpty);
+    expect(rich.first, contains('Table 1a  Connecting symbols')); // two spaces where the dash was
+    expect(rich.first, isNot(contains(' - ')));
+  });
+
+  testWidgets('search panel: "Text" next to the tree button on a laptop', (t) async {
+    await setSize(t, const Size(1366, 768));
+    final s = await makeState();
+    await t.pumpWidget(app(s, const HomeScreen()));
+    await t.pump();
+    final tree = t.getRect(find.byIcon(Icons.account_tree_outlined).first);
+    final text = t.getRect(find.text('Text'));
+    expect((text.center.dy - tree.center.dy).abs(), lessThan(2)); // same row
+    expect(text.left - tree.right, lessThan(80)); // close to it
+  });
+
+  testWidgets('left pane as wide as the search panel, same margin on both sides', (t) async {
+    await setSize(t, const Size(1600, 900));
+    final s = await makeState();
+    await t.pumpWidget(app(s, const HomeScreen()));
+    await t.pump();
+    final pane = t.getRect(find.byType(SearchPanel));
+    final label = t.getRect(find.text('UDC number'));
+    final button = t.getRect(find.widgetWithText(FilledButton, 'Search'));
+    expect((label.left - pane.left - SearchPanel.margin).abs(), lessThan(1.5));
+    expect((pane.right - button.right - SearchPanel.margin).abs(), lessThan(1.5));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('number builder: a long code pushes the meanings, all in one column', (t) async {
+    await setSize(t, const Size(1200, 900));
+    final s = await makeState();
+    await t.pumpWidget(app(s, const Scaffold(body: UdcBuilder())));
+    await t.pump();
+    final number = t.widget<SearchBox>(find.byType(SearchBox).first).controller;
+    number.text = '888888888888888:61';
+    await t.pump();
+    final long = t.getRect(find.text('888888888888888'));
+    final meaning = t.getRect(find.text('Medical sciences'));
+    // the meanings start after the whole code (15 characters of the test font, as wide as its size) and a space
+    expect(meaning.left - long.left, greaterThanOrEqualTo(16 * kFsSmall));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('sign in: the three boxes and the button have the same height', (t) async {
+    await setSize(t, const Size(1000, 800));
+    final s = await makeState();
+    await t.pumpWidget(app(s, const LoginScreen()));
+    await t.pump();
+    final heights = [
+      for (final f in find.byType(OnBorderLabel).evaluate()) t.getSize(find.byWidget(f.widget)).height,
+      t.getSize(find.byType(FilledButton)).height,
+    ];
+    expect(heights.length, 4);
+    expect(heights.toSet().length, 1, reason: 'heights: $heights');
+    expect(heights.first, 44);
+  });
+
+  testWidgets('phone search panel: stacked, full width, Search across', (t) async {
+    await setSize(t, const Size(390, 844));
+    final s = await makeState();
+    await t.pumpWidget(app(s, const HomeScreen()));
+    await t.pump();
+    final panel = t.getRect(find.byType(SearchPanel));
+    final boxes = find.descendant(of: find.byType(SearchPanel), matching: find.byType(SearchBox));
+    expect(boxes, findsNWidgets(2));
+    final udc = t.getRect(boxes.first);
+    final text = t.getRect(boxes.last);
+    final tree = t.getRect(find.byIcon(Icons.account_tree_outlined).first.evaluate().isEmpty
+        ? find.byType(SquareIconButton)
+        : find.ancestor(of: find.byIcon(Icons.account_tree_outlined).first, matching: find.byType(SquareIconButton)));
+    expect(udc.height, kPhoneSearchBoxHeight);
+    expect(tree.height, kPhoneSearchBoxHeight);
+    expect(text.top, greaterThan(udc.bottom)); // stacked
+    expect((panel.right - 12 - text.right).abs(), lessThan(1)); // full width
+    final button = t.getRect(find.widgetWithText(FilledButton, 'Search'));
+    expect(button.width, closeTo(panel.width - 24, 1));
+    expect(find.text('UDC number'), findsOneWidget); // name on the border
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('number builder: groups such as "+, /" cannot be chosen', (t) async {
+    await setSize(t, const Size(1200, 900));
+    final s = await makeState();
+    await t.pumpWidget(app(s, const Scaffold(body: UdcBuilder())));
+    await t.pump();
+    await t.tap(find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().startsWith('+, /  ')).first);
+    await t.pump();
+    expect(t.widget<SearchBox>(find.byType(SearchBox).first).controller.text, '');
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('number builder: "=...-23" completes the language already in the number', (t) async {
+    await setSize(t, const Size(1200, 900));
+    final s = await makeState();
+    await t.pumpWidget(app(s, const Scaffold(body: UdcBuilder())));
+    await t.pump();
+    final number = t.widget<SearchBox>(find.byType(SearchBox).first).controller;
+    Future<void> tapCode(String code) async {
+      await t.tap(find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().startsWith('$code  ')).first);
+      await t.pump();
+    }
+
+    await tapCode('=...-23'); // no language yet: the whole pattern, with "..." selected to type over it
+    expect(number.text, '=...-23');
+    expect(number.selection, const TextSelection(baseOffset: 1, extentOffset: 4));
+    number.clear();
+    await t.pump();
+    await tapCode('6');
+    await tapCode('61');
+    await tapCode('=1');
+    await tapCode('=...-23');
+    expect(number.text, '61=1-23');
+  });
+
+  testWidgets('search box: the example can be read with the arrows and is replaced by typing', (t) async {
+    await setSize(t, const Size(1366, 768));
+    final s = await makeState();
+    await t.pumpWidget(app(s, const HomeScreen()));
+    await t.pump();
+    final textBox = find.byType(SearchBox).last;
+    final field = find.descendant(of: textBox, matching: find.byType(TextField));
+    final inner = t.widget<TextField>(field).controller!;
+    expect(inner.text, isNotEmpty); // the example, inside the box
+    expect(s.searchController.text, ''); // the search does not see it
+    await t.tap(field);
+    await t.pump();
+    final at = inner.selection.baseOffset; // where the click left the cursor
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await t.pump();
+    expect(inner.selection.baseOffset, at - 2); // moving through the example
+    expect(s.searchController.text, '');
+    await t.enterText(field, '${inner.text.substring(0, 2)}x${inner.text.substring(2)}'); // type one letter
+    await t.pump();
+    expect(s.searchController.text, 'x'); // only what was typed stays
+    expect(inner.text, 'x');
+    final style = t.widget<TextField>(field).style!;
+    expect(style.color, Theme.of(t.element(field)).colorScheme.onSurface); // typed text: full colour, not grey
+  });
+
+  testWidgets('edit fields: one-line boxes and dropdowns all of the same height', (t) async {
+    await setSize(t, const Size(1200, 900));
+    final s = await makeState();
+    s.api = FakeApi();
+    s.schema = SchemaInfo.fromJson({
+      'types': [
+        {
+          'code': 'book', 'label': 'Book', 'enabled': true,
+          'fields': [
+            {'code': 'title', 'label': 'Title', 'kind': 'text'},
+            {'code': 'publisher', 'label': 'Publisher', 'kind': 'text', 'help': 'Who published it'},
+            {'code': 'date', 'label': 'Date', 'kind': 'date'},
+          ],
+          'creator_types': [
+            {'code': 'author', 'label': 'Author', 'primary': true}
+          ],
+        }
+      ]
+    });
+    await t.pumpWidget(app(s, Scaffold(body: ItemFormDialog(item: sampleItem(1)))));
+    await t.pump();
+    final heights = <double>{};
+    for (final e in find.byType(TextField).evaluate()) {
+      final f = e.widget as TextField;
+      if (f.maxLines == 1 && f.decoration?.labelText != null) heights.add(t.getSize(find.byWidget(f)).height);
+    }
+    for (final e in find.byType(CompactDropdown<String>).evaluate()) {
+      heights.add(t.getSize(find.byWidget(e.widget)).height);
+    }
+    expect(heights.length, 1, reason: 'heights: $heights');
+    expect(find.text('* required field'), findsOneWidget); // under the Title box
+    // page of the cover: the number centred in its small box
+    final page = find.byWidgetPredicate((w) => w is TextField && w.textAlign == TextAlign.center);
+    final pageBox = t.getRect(find.ancestor(of: page, matching: find.byType(Container)).first);
+    final pageText = t.getRect(find.descendant(of: page, matching: find.byType(EditableText)));
+    expect(pageBox.width, 34);
+    expect((pageText.center.dy - pageBox.center.dy).abs(), lessThan(1.5));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('selection: the bar a fixed distance after "n selected", buttons at the right', (t) async {
+    await setSize(t, const Size(2600, 900)); // the test font is wide: room for the buttons on one line
+    final s = await makeState();
+    await t.pumpWidget(app(s, const HomeScreen()));
+    await t.pump();
+    s.selectAll(true);
+    await t.pump();
+    final label = t.getRect(find.text('3 selected'));
+    final first = t.getRect(find.widgetWithText(OutlinedButton, 'Keep offline'));
+    final bar = t.getRect(find
+        .byWidgetPredicate((w) => w is Container && w.constraints?.maxWidth == 1 && w.constraints?.maxHeight == 22)
+        .first);
+    final check = t.getRect(find.byWidgetPredicate((w) => w is SmallCheckbox && w.tristate));
+    expect(label.left - check.right, lessThan(16)); // "n selected" stays next to the check box
+    // buttons as high as kButtonHeight (the compact density used to take 8 px off)
+    expect(t.getSize(find.widgetWithText(OutlinedButton, 'Keep offline')).height, kButtonHeight);
+    expect(bar.left - label.right, closeTo(kSelectionBarGap, 1)); // a fixed distance after "n selected"
+    expect(first.left, greaterThan(bar.right + kSelectionBarGap)); // then empty space up to the buttons
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('selection: the buttons jump to the next line only when the bar-button space gets below the gap',
+      (t) async {
+    final s = await makeState();
+    double? lastGap;
+    for (var w = 2600.0; w > 900; w -= 10) {
+      await setSize(t, Size(w, 900));
+      await t.pumpWidget(app(s, const HomeScreen()));
+      s.selectAll(true);
+      await t.pump();
+      final bars = find.byWidgetPredicate(
+          (x) => x is Container && x.constraints?.maxWidth == 1 && x.constraints?.maxHeight == 22);
+      if (bars.evaluate().isEmpty) break; // jumped to the next line
+      final bar = t.getRect(bars.first);
+      final first = t.getRect(find.widgetWithText(OutlinedButton, 'Keep offline'));
+      lastGap = first.left - bar.right;
+      expect(t.takeException(), isNull, reason: 'width $w');
+    }
+    expect(lastGap, isNotNull);
+    expect(lastGap!, greaterThanOrEqualTo(kSelectionBarGap - 0.5));
+    expect(lastGap, lessThan(kSelectionBarGap + 12)); // it did not jump too early
+  });
+
+  testWidgets('settings: on a phone the palette box shows only its colours', (t) async {
+    final s = await makeState();
+    for (final (w, name) in [(390.0, false), (1366.0, true)]) {
+      await setSize(t, Size(w, 844));
+      await t.pumpWidget(app(s, const SettingsScreen()));
+      await t.pump();
+      expect(find.text('Library (petrol and green)'), name ? findsOneWidget : findsNothing, reason: 'width $w');
+      expect(find.byType(PaletteSwatch), findsOneWidget);
+      expect(t.takeException(), isNull);
+    }
+  });
+
+  testWidgets('add file on a phone: the buttons centred', (t) async {
+    final s = await makeState();
+    s.api = FakeApi();
+    for (final (w, align) in [(390.0, WrapAlignment.center), (1200.0, WrapAlignment.end)]) {
+      await setSize(t, Size(w, 844));
+      await t.pumpWidget(app(s, Scaffold(body: ItemFormDialog(item: sampleItem(1)))));
+      await t.pump();
+      final wrap = t.widget<Wrap>(find.ancestor(of: find.text('Analyze'), matching: find.byType(Wrap)).first);
+      expect(wrap.alignment, align, reason: 'width $w');
+    }
+  });
+
+  testWidgets('number builder headers as high as the main screen ones', (t) async {
+    await setSize(t, const Size(1366, 768));
+    final s = await makeState();
+    await t.pumpWidget(app(s, const HomeScreen()));
+    await t.pump();
+    final main = t.getSize(find.byType(PaneHeader).first).height;
+    await t.pumpWidget(app(s, const Scaffold(body: UdcBuilder())));
+    await t.pump();
+    for (final e in find.byType(PaneHeader).evaluate()) {
+      expect(t.getSize(find.byWidget(e.widget)).height, main);
+    }
+  });
+
+  testWidgets('phone: search slides to the results, card opens', (t) async {
+    await setSize(t, const Size(360, 740));
+    final s = await makeState();
+    await t.pumpWidget(app(s, const HomeScreen()));
+    await t.pump();
+    openResultsPage(t.element(find.byType(HomeScreen)));
+    await t.pumpAndSettle(const Duration(milliseconds: 50));
+    s.toggleItem(1);
+    await t.pump(const Duration(milliseconds: 300));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('search panel folds to its title and opens again', (t) async {
+    await setSize(t, const Size(1366, 768));
+    final s = await makeState();
+    await t.pumpWidget(app(s, const HomeScreen()));
+    await t.pump();
+    expect(find.byType(SearchBox), findsNWidgets(2));
+    await t.tap(find.byTooltip('Collapse the search panel'));
+    await t.pump();
+    expect(find.byType(SearchBox), findsNothing); // only the title
+    expect(find.byTooltip('Collapse the search panel'), findsNothing); // the button goes with the panel
+    expect(s.prefs.getBool('search_collapsed'), isTrue); // remembered
+    await t.tap(find.text('SEARCH PANEL'));
+    await t.pump();
+    expect(find.byType(SearchBox), findsNWidgets(2));
+    expect(find.byTooltip('Collapse the search panel'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  Future<bool> keyboardBackAfterResults(WidgetTester t, List<NavigatorObserver> observers) async {
+    await setSize(t, const Size(360, 740));
+    final s = await makeState();
+    await t.pumpWidget(app(s, const HomeScreen(), observers: observers));
+    await t.pump();
+    await t.tap(find.byType(EditableText).first); // the cursor (and the keyboard) in "UDC number"
+    await t.pump();
+    expect(t.widget<EditableText>(find.byType(EditableText).first).focusNode.hasFocus, isTrue);
+    openResultsPage(t.element(find.byType(HomeScreen)));
+    await t.pumpAndSettle();
+    t.state<NavigatorState>(find.byType(Navigator)).pop();
+    await t.pumpAndSettle();
+    return t.widgetList<EditableText>(find.byType(EditableText)).any((e) => e.focusNode.hasFocus);
+  }
+
+  testWidgets('phone: coming back from the results does not bring the keyboard back', (t) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      expect(await keyboardBackAfterResults(t, [KeyboardStaysDown()]), isFalse);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  test('uploads: one file after the other, with the time left; a cancelled one never starts', () async {
+    final api = StepUploadApi();
+    var now = 0; // the queue's clock, in ms
+    final up = Uploads(() => api, clock: () => now);
+    Future<void> settle() => Future<void>.delayed(Duration.zero);
+    final jobs = up.add([('a.pdf', 'a.pdf', 1000000), ('b.pdf', 'b.pdf', 1000000), ('c.pdf', 'c.pdf', 1000000)]);
+    up.cancel(jobs[2]);
+    await expectLater(jobs[2].done, throwsA(isA<UploadCancelled>()));
+    await settle();
+    expect(jobs[0].status, UploadStatus.uploading);
+    expect(jobs[1].status, UploadStatus.queued); // waits for the first one
+    // 100 KB every 200 ms = 500 KB/s
+    for (var i = 1; i <= 6; i++) {
+      now += 200;
+      api.send(i * 100000);
+    }
+    final left0 = up.remaining(jobs[0])!; // 400 KB left
+    final left1 = up.remaining(jobs[1])!; // 400 KB + its own 1 MB
+    expect(left0.inMilliseconds, closeTo(800, 50));
+    expect(left1.inMilliseconds, closeTo(2800, 100));
+    api.finish();
+    expect((await jobs[0].done)['temp_id'], 't-a.pdf');
+    await settle();
+    expect(jobs[1].status, UploadStatus.uploading);
+    up.cancel(jobs[1]); // stopping a file halfway closes its connection
+    expect(api.cancelled, isTrue);
+    expect(api.started, ['a.pdf', 'b.pdf']); // c.pdf never started
+    expect(formatRemaining(const Duration(seconds: 83)), 'about 1 min 20 s');
+  });
+
+  testWidgets('phone: touching the tree closes the keyboard', (t) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      await setSize(t, const Size(360, 740));
+      final s = await makeState();
+      await t.pumpWidget(app(s, const HomeScreen()));
+      await t.pump();
+      await t.tap(find.byType(EditableText).first);
+      await t.pump();
+      expect(t.widget<EditableText>(find.byType(EditableText).first).focusNode.hasFocus, isTrue);
+      await t.drag(find.byType(UdcTreeView), const Offset(0, -80)); // scrolling the tree
+      await t.pump();
+      expect(t.widgetList<EditableText>(find.byType(EditableText)).any((e) => e.focusNode.hasFocus), isFalse);
+      expect(t.takeException(), isNull);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('number builder: clicks and signs', (t) async {
+    await setSize(t, const Size(1200, 900));
+    final s = await makeState();
+    s.udc = sampleTree();
+    await t.pumpWidget(app(s, const Scaffold(body: UdcBuilder())));
+    await t.pump();
+    Future<void> tapCode(String code) async {
+      await t.tap(find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().startsWith('$code  ')).first);
+      await t.pump();
+    }
+
+    String box() => t.widget<SearchBox>(find.byType(SearchBox).first).controller.text;
+    await tapCode('0');
+    await tapCode('00');
+    await tapCode('004');
+    expect(box(), '004'); // going down replaces
+    await tapCode('004.8');
+    await t.tap(find.text(':'));
+    await t.pump();
+    await tapCode('6');
+    await tapCode('61');
+    expect(box(), '004.8:61');
+    await tapCode('(4)');
+    await tapCode('(46)');
+    expect(box(), '004.8:61(46)'); // an auxiliary is added, then refined
+    await t.tap(find.byIcon(Icons.backspace_outlined));
+    await t.pump();
+    expect(box(), '004.8:61');
+    expect(t.takeException(), isNull);
+  });
+}

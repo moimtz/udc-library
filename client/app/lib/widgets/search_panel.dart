@@ -1,0 +1,603 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
+import '../core/app_state.dart';
+import '../core/i18n.dart';
+import '../core/theme.dart';
+import '../core/udc_syntax.dart';
+import 'udc_builder.dart';
+import 'udc_help.dart';
+
+/// Search panel, on top of the UDC tree:
+///
+///   SEARCH                                    (clear) (?) (fold)
+///   UDC number [______________][tree]
+///              [ ] Exact search
+///              [ ] Include cancelled numbers
+///        Text  [______________][Search]
+///              [ ] Exact search
+///       Field  [All fields   v]
+///
+/// The boxes are [kSearchBoxWidth] wide (they shrink when the pane is narrower) and [kControlHeight] high.
+/// When the pane is wide enough ([naturalWidth]) the UDC group and the text group go side by side. Both boxes search
+/// freely by default (see server/search.py and the help); "Search" with everything empty = the whole library.
+/// [onSearched] runs after a search is started (the phone uses it to slide to the results).
+/// (fold) folds the panel down to its title (AppState.searchCollapsed, remembered); tapping the title opens it.
+///
+/// Phone (screen narrower than kWideLayout): everything stacked and as wide as the screen, with the name of
+/// each box on its border (Material calls it an "outlined text field" with a floating label), and "Search"
+/// across the whole width at the end.
+class SearchPanel extends StatelessWidget {
+  final VoidCallback? onSearched;
+  const SearchPanel({super.key, this.onSearched});
+
+  /// Left and right margin of the panel (the same on both sides).
+  static const margin = 10.0;
+
+  /// Space between the UDC group (ending with the tree button) and the "Text" label.
+  static const groupGap = 14.0;
+
+  /// Widths measured from the texts in the current language, so the label columns are exactly as wide as
+  /// their longest label: "UDC number" starts right at the margin and "Search" ends right at the other one.
+  static PanelSizes measure(BuildContext context) {
+    final base = DefaultTextStyle.of(context).style;
+    final scaler = MediaQuery.textScalerOf(context);
+    double w(String t, TextStyle st) {
+      final tp = TextPainter(
+          text: TextSpan(text: t, style: base.merge(st)), textDirection: TextDirection.ltr, textScaler: scaler)
+        ..layout();
+      return tp.width.ceilToDouble();
+    }
+
+    const label = TextStyle(fontSize: kFsSmall, fontWeight: FontWeight.w600);
+    const pad = 8.0; // between a label and its box
+    final udc = w(tr('UDC number'), label) + pad;
+    final text = [w(tr('Text'), label), w(tr('Field'), label)].reduce((a, b) => a > b ? a : b) + pad;
+    // FilledButton.icon: 14 + icon 16 + 8 + text + 14 (theme.dart), +2 of rounding
+    final button = 14 + 16 + 8 + w(tr('Search'), const TextStyle(fontSize: kFsSmall, fontWeight: FontWeight.w600)) + 14 + 2;
+    return PanelSizes(udc, text, udc > text ? udc : text, button);
+  }
+
+  /// Width of the panel with "Text" next to the tree button: from "UDC number" to "Search", plus the margins.
+  /// The search + tree pane starts with this width (home.dart, _WideBody).
+  static double naturalWidth(BuildContext context) => measure(context).natural;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final cs = Theme.of(context).colorScheme;
+    final m = measure(context);
+
+    void search() {
+      s.submitSearch();
+      onSearched?.call();
+    }
+
+    // the example written in each empty box (long: it can be read with the left / right arrow keys)
+    final udcHints = [tr('e.g. 004.8:61 · 61 (and its subdivisions) · (460) Spain · 004.8* (exact)')];
+    final textHints = [
+      tr('words in any order · "an exact phrase" · water | energy · water AND energy · networks -social · '
+          'electr* · ISBN with or without hyphens')
+    ];
+    Future<void> builder() async {
+      final n = await buildUdcNumber(context, initial: s.udcController.text, doneLabel: tr('Use this number'));
+      if (n != null) s.udcController.text = n;
+    }
+
+    // Folded: only the title; tapping it opens the panel again (and brings back the fold button).
+    if (s.searchCollapsed) {
+      return PaneHeader(
+        icon: Icons.search,
+        title: tr('Search panel'),
+        tooltip: tr('Expand the search panel'),
+        onTap: () => s.setSearchCollapsed(false),
+      );
+    }
+    final faint = cs.onSurfaceVariant.withValues(alpha: 0.6);
+    final header = PaneHeader(icon: Icons.search, title: tr('Search panel'), actions: [
+      SmallIconButton(icon: Icons.restart_alt, tooltip: tr('Clear the search boxes'), onPressed: s.resetSearch),
+      SmallIconButton(
+        icon: Icons.help_outline,
+        tooltip: tr('How to search'),
+        onPressed: () => showUdcHelp(context, searchFirst: true),
+      ),
+      // the same button as "Collapse all" of the UDC tree
+      SmallIconButton(
+        icon: Icons.unfold_less,
+        tooltip: tr('Collapse the search panel'),
+        color: faint,
+        onPressed: () => s.setSearchCollapsed(true),
+      ),
+    ]);
+    final extras = <Widget>[
+      if (s.searchError != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(s.searchError!, style: TextStyle(color: cs.error, fontSize: kFsSmall)),
+        ),
+      if (s.unclassified)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: InputChip(
+              visualDensity: VisualDensity.compact,
+              label: Text(tr('Only unclassified items')),
+              onDeleted: s.clearUnclassified,
+            ),
+          ),
+        ),
+    ];
+
+    // ---------------------------------------------------------------- phone: stacked, full width
+    if (MediaQuery.sizeOf(context).width < kWideLayout) {
+      const h = kPhoneSearchBoxHeight; // only the boxes of this panel
+      return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        header,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              Expanded(
+                child: SearchBox(
+                  controller: s.udcController,
+                  validator: checkUdcSyntax,
+                  label: tr('UDC number'),
+                  hints: udcHints,
+                  height: h,
+                  onSubmitted: search,
+                  style: const TextStyle(fontSize: kFsBody, fontFamily: 'monospace', fontWeight: FontWeight.w600),
+                ),
+              ),
+              const SizedBox(width: kGap),
+              SquareIconButton(
+                  icon: Icons.account_tree_outlined, tooltip: tr('Number builder (UDC tree)'), size: h, onPressed: builder),
+            ]),
+            SyntaxLine(s.udcController),
+            const SizedBox(height: 4),
+            _Check(tr('Exact search'), s.udcExact, (v) => s.setSearchOption(udcExact: v)),
+            _Check(tr('Include cancelled numbers'), s.includeCancelled, (v) => s.setSearchOption(includeCancelled: v)),
+            const SizedBox(height: 16),
+            SearchBox(controller: s.searchController, label: tr('Text'), hints: textHints, height: h, onSubmitted: search),
+            const SizedBox(height: 4),
+            _Check(tr('Exact search'), s.textExact, (v) => s.setSearchOption(textExact: v)),
+            const SizedBox(height: 16),
+            _FieldPicker(label: tr('Field'), height: h),
+            const SizedBox(height: 14),
+            SizedBox(
+              height: h,
+              child: FilledButton(
+                onPressed: search,
+                // icon and text close together, centred
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.search, size: 18),
+                  const SizedBox(width: 6),
+                  Text(tr('Search'), style: const TextStyle(fontSize: kFsBody, fontWeight: FontWeight.w600)),
+                ]),
+              ),
+            ),
+            ...extras,
+          ]),
+        ),
+      ]);
+    }
+
+    Widget label(String t, double w) => SizedBox(
+          width: w,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Text(t,
+                textAlign: TextAlign.right,
+                style: TextStyle(fontSize: kFsSmall, fontWeight: FontWeight.w600, color: cs.onSurfaceVariant)),
+          ),
+        );
+    // a box of the panel: fixed width (shrinks if needed) and the common height
+    Widget box(Widget w) => Flexible(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: kSearchBoxWidth),
+            child: SizedBox(height: kControlHeight, child: w),
+          ),
+        );
+    Widget under(Widget w, double lw) => Row(children: [SizedBox(width: lw), Expanded(child: w)]);
+
+    Widget udcGroup(double lw) => Column(mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            label(tr('UDC number'), lw),
+            box(SearchBox(
+              controller: s.udcController,
+              validator: checkUdcSyntax,
+              hints: udcHints,
+              onSubmitted: search,
+              style: const TextStyle(fontSize: kFsBody, fontFamily: 'monospace', fontWeight: FontWeight.w600),
+            )),
+            const SizedBox(width: kGap),
+            SquareIconButton(
+              icon: Icons.account_tree_outlined,
+              tooltip: tr('Number builder (UDC tree)'),
+              onPressed: builder,
+            ),
+          ]),
+          under(SyntaxLine(s.udcController), lw),
+          const SizedBox(height: 3),
+          under(_Check(tr('Exact search'), s.udcExact, (v) => s.setSearchOption(udcExact: v)), lw),
+          under(
+              _Check(tr('Include cancelled numbers'), s.includeCancelled, (v) => s.setSearchOption(includeCancelled: v),
+                  tip: tr('Also items classed with an old number that the searched one replaces')),
+              lw),
+        ]);
+
+    Widget textGroup(double lw) => Column(mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            label(tr('Text'), lw),
+            box(SearchBox(
+              controller: s.searchController,
+              hints: textHints,
+              onSubmitted: search,
+            )),
+            const SizedBox(width: kGap),
+            SizedBox(
+              height: kControlHeight,
+              child:
+                  SizedBox(
+                    width: m.button,
+                    child: FilledButton.icon(
+                        onPressed: search, icon: const Icon(Icons.search, size: 16), label: Text(tr('Search'))),
+                  ),
+            ),
+          ]),
+          const SizedBox(height: 3),
+          under(_Check(tr('Exact search'), s.textExact, (v) => s.setSearchOption(textExact: v)), lw),
+          const SizedBox(height: 3),
+          Row(children: [label(tr('Field'), lw), box(const _FieldPicker())]),
+        ]);
+
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      header,
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: margin, vertical: 10),
+        child: LayoutBuilder(builder: (context, c) {
+          // "Text" next to the tree button when it fits (the margins are already outside c.maxWidth)
+          final side = c.maxWidth + 0.5 >= m.natural - 2 * margin;
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            if (side)
+              // "Text" right after the tree button, both groups as narrow as they can be
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SizedBox(width: m.udcGroup, child: udcGroup(m.udcLabel)),
+                const SizedBox(width: groupGap),
+                SizedBox(width: m.textGroup, child: textGroup(m.textLabel)),
+              ])
+            else ...[
+              udcGroup(m.stackLabel),
+              const SizedBox(height: 8),
+              textGroup(m.stackLabel),
+            ],
+            for (final e in extras) Padding(padding: EdgeInsets.only(left: m.stackLabel), child: e),
+          ]);
+        }),
+      ),
+    ]);
+  }
+}
+
+/// A search box drawn by the app (same frame as "Field"): a borderless text field centred inside a rounded
+/// frame. The frame turns to the primary colour while the box has the focus.
+///
+/// Suggestion: while the box is empty, an example is written inside it in grey, as real text, so a long one can
+/// be read whole by moving through it with the left / right arrow keys. The first letter typed (or pasted)
+/// replaces it, and only what was typed stays (in the normal colour). [controller] never contains the example:
+/// the search sees an empty box.
+/// [label] (phone): the name of the box, written on its border.
+class SearchBox extends StatefulWidget {
+  final TextEditingController controller;
+  final List<String> hints;
+  final VoidCallback onSubmitted;
+  final TextStyle style;
+  final String? label;
+  final double height;
+  final UdcSyntaxError? Function(String text)? validator; // UDC boxes: red frame and a warning while wrong
+  const SearchBox({
+    super.key,
+    required this.controller,
+    required this.hints,
+    required this.onSubmitted,
+    this.style = const TextStyle(fontSize: kFsBody),
+    this.label,
+    this.height = kControlHeight,
+    this.validator,
+  });
+
+  @override
+  State<SearchBox> createState() => SearchBoxState();
+}
+
+class SearchBoxState extends State<SearchBox> {
+  final _focus = FocusNode();
+  final _box = TextEditingController(); // what the text field shows: the person's text, or the example
+  bool _example = false; // _box holds the example, not the person's text
+
+  String get _hintText => widget.hints.isEmpty ? '' : widget.hints.first;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() => setState(() {}));
+    widget.controller.addListener(_fromOutside);
+    _box.addListener(_toOutside);
+    _fromOutside();
+  }
+
+  void _showExample() {
+    _example = true;
+    _box.value = TextEditingValue(text: _hintText, selection: const TextSelection.collapsed(offset: 0));
+    if (mounted) setState(() {});
+  }
+
+  /// The search state changed the text (clear button, Number builder, "clear the boxes"...).
+  void _fromOutside() {
+    final v = widget.controller.value;
+    if (v.text.isEmpty) {
+      if (!_example) _showExample();
+      return;
+    }
+    if (_example || _box.text != v.text) {
+      _example = false;
+      _box.value = v;
+      if (mounted) setState(() {});
+    }
+  }
+
+  /// What the person typed goes to the search state (never the example).
+  void _toOutside() {
+    if (_example) return;
+    if (widget.controller.text != _box.text) widget.controller.value = _box.value;
+    if (_box.text.isEmpty) {
+      _showExample();
+    } else if (mounted) {
+      setState(() {}); // from the grey of the example to the colour of the text
+    }
+  }
+
+  /// While the example is shown, any change of the text replaces it with just what was typed or pasted.
+  /// Moving the cursor (arrow keys) does not change the text, so it only moves through the example.
+  TextEditingValue _format(TextEditingValue old, TextEditingValue now) {
+    if (!_example || now.text == old.text) return now;
+    var p = 0;
+    while (p < old.text.length && p < now.text.length && old.text[p] == now.text[p]) {
+      p++;
+    }
+    var q = 0;
+    while (q < old.text.length - p && q < now.text.length - p &&
+        old.text[old.text.length - 1 - q] == now.text[now.text.length - 1 - q]) {
+      q++;
+    }
+    final typed = now.text.substring(p, now.text.length - q); // empty for a deletion
+    _example = false;
+    return TextEditingValue(text: typed, selection: TextSelection.collapsed(offset: typed.length));
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_fromOutside);
+    _box.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final focused = _focus.hasFocus;
+    final error = _example ? null : widget.validator?.call(_box.text);
+    final style = _example
+        ? TextStyle(fontSize: kFsBody, height: 1.2, color: cs.onSurfaceVariant.withValues(alpha: kHintAlpha))
+        : widget.style.copyWith(height: 1.2, color: cs.onSurface); // what the person types: full colour
+    final frame = Container(
+      height: widget.height,
+      padding: const EdgeInsets.only(left: 10, right: 2),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLowest,
+        border: Border.all(
+            color: error != null ? cs.error : (focused ? cs.primary : cs.outline), width: focused ? 1.6 : 1),
+        borderRadius: BorderRadius.circular(kRadius),
+      ),
+      child: Row(children: [
+        Expanded(
+          child: TextField(
+            controller: _box,
+            focusNode: _focus,
+            onSubmitted: (_) => widget.onSubmitted(),
+            textInputAction: TextInputAction.search,
+            inputFormatters: [TextInputFormatter.withFunction(_format)],
+            style: style,
+            decoration: const InputDecoration.collapsed(hintText: null),
+          ),
+        ),
+        if (error != null)
+          Tooltip(message: error.text, child: Icon(Icons.error_outline, size: 16, color: cs.error)),
+        _ClearButton(widget.controller),
+      ]),
+    );
+    final label = widget.label;
+    return label == null ? frame : OnBorderLabel(label: label, focused: focused, child: frame);
+  }
+}
+
+/// The name of a box written on its top border, as in Material's outlined text fields.
+class OnBorderLabel extends StatelessWidget {
+  final String label;
+  final bool focused;
+  final Widget child;
+  const OnBorderLabel({super.key, required this.label, required this.focused, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Stack(clipBehavior: Clip.none, children: [
+      child,
+      Positioned(
+        left: 8,
+        top: -8,
+        child: Container(
+          color: Theme.of(context).scaffoldBackgroundColor,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Text(label,
+              style: TextStyle(
+                  fontSize: kFsTiny, fontWeight: FontWeight.w600, color: focused ? cs.primary : cs.onSurfaceVariant)),
+        ),
+      ),
+    ]);
+  }
+}
+
+/// Measured widths of the search panel (see [SearchPanel.measure]).
+class PanelSizes {
+  final double udcLabel; // "UDC number" column
+  final double textLabel; // "Text" / "Field" column, when next to the UDC group
+  final double stackLabel; // common column when the groups are one under the other
+  final double button; // "Search" button
+  const PanelSizes(this.udcLabel, this.textLabel, this.stackLabel, this.button);
+
+  double get udcGroup => udcLabel + kSearchBoxWidth + kGap + kControlHeight;
+  double get textGroup => textLabel + kSearchBoxWidth + kGap + button;
+  double get natural => SearchPanel.margin + udcGroup + SearchPanel.groupGap + textGroup + SearchPanel.margin;
+}
+
+/// The syntax error of a UDC box, in red under it; nothing while the number is fine.
+class SyntaxLine extends StatelessWidget {
+  final TextEditingController controller;
+  const SyntaxLine(this.controller, {super.key});
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<TextEditingValue>(
+        valueListenable: controller,
+        builder: (context, v, _) {
+          final e = checkUdcSyntax(v.text);
+          if (e == null) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(top: 3, left: 2),
+            child: Text(e.text,
+                style: TextStyle(fontSize: kFsTiny, color: Theme.of(context).colorScheme.error),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis),
+          );
+        },
+      );
+}
+
+class _ClearButton extends StatelessWidget {
+  final TextEditingController ctl;
+  const _ClearButton(this.ctl);
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<TextEditingValue>(
+        valueListenable: ctl,
+        builder: (_, v, __) => v.text.isEmpty
+            ? const SizedBox.shrink()
+            : IconButton(
+                tooltip: tr('Clear'),
+                onPressed: ctl.clear,
+                iconSize: 15,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(width: 24, height: 24),
+                icon: Icon(Icons.clear, color: Theme.of(context).colorScheme.onSurfaceVariant),
+              ),
+      );
+}
+
+/// Small check box with its text (both clickable).
+class _Check extends StatelessWidget {
+  final String text;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  final String? tip;
+  const _Check(this.text, this.value, this.onChanged, {this.tip});
+
+  @override
+  Widget build(BuildContext context) {
+    final w = InkWell(
+      borderRadius: BorderRadius.circular(kRadius),
+      onTap: () => onChanged(!value),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          SmallCheckbox(value: value, onChanged: (v) => onChanged(v ?? false)),
+          const SizedBox(width: 6),
+          Flexible(child: Text(text, style: const TextStyle(fontSize: kFsSmall), overflow: TextOverflow.ellipsis)),
+          const SizedBox(width: 6),
+        ]),
+      ),
+    );
+    return Align(alignment: Alignment.centerLeft, child: tip == null ? w : Tooltip(message: tip!, child: w));
+  }
+}
+
+/// "Field" dropdown with check boxes: the fields searched by the text box (none ticked = all fields).
+/// Drawn as a box of the same height and border as the search boxes.
+class _FieldPicker extends StatelessWidget {
+  final String? label; // phone: the name on the border
+  final double height;
+  const _FieldPicker({this.label, this.height = kControlHeight});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final cs = Theme.of(context).colorScheme;
+    final options = <(String, String)>[
+      ('title', tr('Title')),
+      ('creators', tr('Creators')),
+      ('year', tr('Year')),
+      ('type', tr('Item type')),
+      ('udc', tr('UDC')),
+      ('tags', tr('Tags')),
+      // Zotero fields; a base field also searches its variants (Publisher finds University, Institution...)
+      for (final f in s.schema.searchFields)
+        if (f.$1 != 'title') f,
+    ];
+    final names = [for (final o in options) if (s.fields.contains(o.$1)) o.$2];
+    final summary = names.isEmpty
+        ? tr('All fields')
+        : names.length <= 2
+            ? names.join(', ')
+            : '${names.take(2).join(', ')} (+${names.length - 2})';
+
+    return MenuAnchor(
+      style: const MenuStyle(maximumSize: WidgetStatePropertyAll(Size(320, 440))),
+      menuChildren: [
+        CheckboxMenuButton(
+          value: s.fields.isEmpty,
+          closeOnActivate: false,
+          onChanged: (_) => s.setFields({}),
+          child: Text(tr('All fields'), style: const TextStyle(fontWeight: FontWeight.w600)),
+        ),
+        for (final o in options)
+          CheckboxMenuButton(
+            value: s.fields.contains(o.$1),
+            closeOnActivate: false,
+            onChanged: (v) => s.setFields(v == true ? {...s.fields, o.$1} : ({...s.fields}..remove(o.$1))),
+            child: Text(o.$2),
+          ),
+      ],
+      builder: (context, ctl, _) {
+        final box = InkWell(
+        borderRadius: BorderRadius.circular(kRadius),
+        onTap: () => ctl.isOpen ? ctl.close() : ctl.open(),
+        child: Container(
+          height: height,
+          padding: const EdgeInsets.only(left: 10, right: 4),
+          decoration: BoxDecoration(
+            border: Border.all(color: cs.outline),
+            borderRadius: BorderRadius.circular(kRadius),
+          ),
+          child: Row(children: [
+            Expanded(
+                child: Text(summary, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: kFsBody))),
+            Icon(Icons.arrow_drop_down, size: 20, color: cs.onSurfaceVariant),
+          ]),
+        ),
+      );
+        return label == null ? box : OnBorderLabel(label: label!, focused: ctl.isOpen, child: box);
+      },
+    );
+  }
+}
