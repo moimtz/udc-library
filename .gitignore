@@ -7,6 +7,9 @@ ai/books/**
 *.pdf
 desktop.ini
 
+# --- Local to-do notes, one per part (client/, server/, ai/) ---
+TODO.md
+
 # --- AI service: regenerable or local-only data ---
 # embedding index (~300 MB; rebuilt by `python -m udc_ai index`), reranker (retrained from feedback.db),
 # catalog answers cache, metrics, backups and old runs
