@@ -96,11 +96,20 @@ _LETTERS = re.compile(r"[A-Z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)*")
 _NONUDC = re.compile(r"\*[A-Za-z0-9.\-]+")
 
 
+def _digit(ch: str) -> bool:
+    """An ASCII digit (str.isdigit() also accepts other scripts' digits and superscripts, which UDC does not use)."""
+    return len(ch) == 1 and "0" <= ch <= "9"
+
+
+def _digits(text: str) -> bool:
+    return bool(text) and all(_digit(c) for c in text)
+
+
 def points_ok(run: str) -> bool:
     """Digits grouped by points as UDC writes them: groups of 1-3 digits; a group shorter than 3 is the last one,
     or is followed by a group that starts with 0 (a special auxiliary .0...)."""
     groups = run.split(".")
-    if any(not g or len(g) > 3 or not g.isdigit() for g in groups):
+    if any(not g or len(g) > 3 or not _digits(g) for g in groups):
         return False
     return all(len(groups[j]) == 3 or groups[j + 1].startswith("0") for j in range(len(groups) - 1))
 
@@ -125,7 +134,7 @@ def _paren_kind(text: str) -> str:
 
 def _kind_of(value: str) -> str:
     """Kind of a completed range end ('517.3' main, '.05' special, '-9' special, '-05' common)."""
-    if value[:1].isdigit():
+    if _digit(value[:1]):
         return "main"
     if value.startswith(".00"):
         return "view"
@@ -164,25 +173,25 @@ def lex(text: str) -> list[Piece]:
             continue
         after_slash = len(out) >= 2 and out[-1].text == "/" and out[-1].end == i and out[-2].kind != "sign"
         p: Piece | None = None
-        if c.isdigit():
+        if _digit(c):
             run = _RUN.match(s, i).group()
             k = _special_start(run)
             j = i + (k if k > 0 else len(run))
             p = Piece("main", s[i:j], i, j)
-        elif c == "." and s[i + 1:i + 2].isdigit():
+        elif c == "." and _digit(s[i + 1:i + 2]):
             m = _RUN.match(s, i + 1)
             j = m.end()
             kind = "view" if s.startswith(".00", i) else "special" if s[i + 1] == "0" else "main"
             p = Piece(kind, s[i:j], i, j)
             if kind == "main" and not after_slash:
                 p.error = "range_no_start"   # '.3' alone: the end of a range with no start
-        elif c == "-" and s[i + 1:i + 2].isdigit():
+        elif c == "-" and _digit(s[i + 1:i + 2]):
             j = _RUN.match(s, i + 1).end()
             p = Piece("common" if s[i + 1] == "0" else "special", s[i:j], i, j)
-        elif c in "'`" and s[i + 1:i + 2].isdigit():
+        elif c in "'`" and _digit(s[i + 1:i + 2]):
             j = _RUN.match(s, i + 1).end()
             p = Piece("special", s[i:j], i, j, value="`" + s[i + 1:j])   # the tree writes `; people type ' too
-        elif c == "=" and s[i + 1:i + 2].isdigit():
+        elif c == "=" and _digit(s[i + 1:i + 2]):
             j = _RUN.match(s, i + 1).end()
             p = Piece("language", s[i:j], i, j)
         elif c == "(":
@@ -220,7 +229,7 @@ def _complete_range(p: Piece, prev: Piece) -> None:
     if lead not in ".-":
         return
     stem = prev.value.rfind(lead)
-    if stem < 0 or not prev.value[stem + 1:].replace(".", "").isdigit():
+    if stem < 0 or not _digits(prev.value[stem + 1:].replace(".", "")):
         if p.kind == "main":   # '.3' needs a start to mean anything
             p.error = "range_no_start"
         return

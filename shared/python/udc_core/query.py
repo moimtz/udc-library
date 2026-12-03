@@ -26,12 +26,19 @@ from udc_core.syntax import check as _udc_syntax
 
 
 def fold(s: str) -> str:
-    """Lower-case and remove accents while keeping the exact same length."""
+    """Lower-case and remove accents while keeping the exact same length, also in UTF-16 (the app's strings).
+    Left as they are: Korean syllables (their decomposition is not an accent: two syllables must not become the
+    same letter) and the few characters whose folded form would change length in UTF-16 (CJK compatibility
+    ideographs)."""
     out = []
     for ch in s:
+        if 0xAC00 <= ord(ch) <= 0xD7A3:   # Hangul syllables
+            out.append(ch)
+            continue
         base = unicodedata.normalize("NFD", ch)[0]
         low = base.lower()
-        out.append(low if len(low) == 1 else base)
+        f = low if len(low) == 1 else base
+        out.append(f if (ord(f) > 0xFFFF) == (ord(ch) > 0xFFFF) else ch)
     return "".join(out)
 
 

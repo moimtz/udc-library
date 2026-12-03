@@ -2,24 +2,16 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'query.dart' show foldText;
+
+// foldText (lower case, no accents, same length) is the shared one: core/query.dart
+export 'query.dart' show foldText;
+
 /// Extensions of the files the library accepts (the server decides by content: server/library_server/filetypes).
 /// A new kind of file on the server = add its extension here.
 const kFileExtensions = ['pdf'];
 
 String _s(dynamic v) => v == null ? '' : v.toString();
-
-/// Lower-case + accent-free text, used for filtering (not for display).
-String foldText(String s) {
-  const from = 'áàäâãéèëêíìïîóòöôõúùüûñçÁÀÄÂÃÉÈËÊÍÌÏÎÓÒÖÔÕÚÙÜÛÑÇ';
-  const to = 'aaaaaeeeeiiiiooooouuuuncAAAAAEEEEIIIIOOOOOUUUUNC';
-  final b = StringBuffer();
-  for (final r in s.runes) {
-    final ch = String.fromCharCode(r);
-    final i = from.indexOf(ch);
-    b.write(i >= 0 ? to[i] : ch);
-  }
-  return b.toString().toLowerCase();
-}
 
 String formatBytes(int n) {
   if (n < 1024) return '$n B';

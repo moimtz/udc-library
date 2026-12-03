@@ -877,6 +877,35 @@
    "nodes": [
     "61"
    ]
+  },
+  {
+   "text": "5²",
+   "about": "only ASCII digits are UDC digits",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "5",
+     "start": 0,
+     "end": 1,
+     "code": "5",
+     "status": "exact"
+    },
+    {
+     "kind": "unknown",
+     "text": "²",
+     "start": 1,
+     "end": 2,
+     "code": "",
+     "status": "malformed",
+     "message": "not_udc",
+     "args": {
+      "char": "²"
+     }
+    }
+   ],
+   "nodes": [
+    "5"
+   ]
   }
  ]
 }

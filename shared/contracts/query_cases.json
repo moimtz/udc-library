@@ -1,5 +1,5 @@
 {
- "about": "Cases of the query parser (shared/python/udc_core/query.py) and of fold(). The app's port (client/app/lib/core/query.dart) must give the same answers: both tests read this file. A term: text (folded), kind (word, phrase, number, notation), wild (has * or ?), whole (exact search). fold keeps the length.",
+ "about": "Cases of the query parser (shared/python/udc_core/query.py) and of fold(). The app's port (client/app/lib/core/query.dart) must give the same answers: both tests read this file. A term: text (folded), kind (word, phrase, number, notation), wild (has * or ?), whole (exact search). fold keeps the length (also in UTF-16); Korean syllables and CJK compatibility ideographs stay as they are.",
  "parse": [
   {
    "query": "redes neuronales",
@@ -381,6 +381,26 @@
   {
    "text": "ABC xyz 123 -_*?",
    "folded": "abc xyz 123 -_*?"
+  },
+  {
+   "text": "한국어 할 한",
+   "folded": "한국어 할 한"
+  },
+  {
+   "text": "丽 丽",
+   "folded": "丽 丽"
+  },
+  {
+   "text": "𐐀𐐁",
+   "folded": "𐐨𐐩"
+  },
+  {
+   "text": "Άλφα ΏΣ",
+   "folded": "αλφα ωσ"
+  },
+  {
+   "text": "Ǆemal ǅ",
+   "folded": "ǆemal ǆ"
   }
  ]
 }
