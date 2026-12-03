@@ -1,13 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
+import '../core/tree_search.dart';
+import '../core/udc_edit.dart';
 import '../core/udc_notation.dart';
-import 'udc_breakdown.dart';
 import '../core/udc_syntax.dart';
 import 'search_panel.dart' show SearchBox;
+import 'udc_breakdown.dart';
 import 'udc_help.dart';
 import 'udc_tree_view.dart';
 
@@ -52,18 +57,33 @@ class UdcBuilder extends StatefulWidget {
 class _UdcBuilderState extends State<UdcBuilder> {
   late final TextEditingController _number;
   final _filter = TextEditingController();
-  final Set<String> _expanded = {};
+  final Set<String> _expanded = {}; // opened by the person
+  final Set<String> _searchOpen = {}; // opened by the search, on the way to the matches it went to
+  final _scroll = ScrollController();
   String? _selected;
-  bool _afterSign = false; // a sign was just pressed: the next class is added after it
+  bool _afterSign = false; // the cursor is in an empty place after a sign: the next class goes there
+
+  // tree search (core/tree_search.dart): matches, where the walk is, the chip chosen (null = all)
+  TreeSearchResult _result = TreeSearchResult.empty;
+  String _resultKey = '';
+  String _query = ''; // the text searched: the box, a moment after the last key on a big tree
+  Timer? _typing;
+  int _pos = 0;
+  int? _chip;
+
+  // funnel: the search is limited to the subdivisions of these classes; while [_picking], clicking a class of the
+  // tree adds it (or removes it) instead of adding it to the number
+  final Set<String> _scope = {};
+  bool _picking = false;
 
   @override
   void initState() {
     super.initState();
     _number = TextEditingController(text: widget.initial.trim());
-    // the breakdown, the sign hint and the tree filter follow what is typed
-    _number.addListener(() => setState(() => _afterSign = _endsWithSign(_number.text)));
-    _filter.addListener(() => setState(() {}));
-    _afterSign = _endsWithSign(_number.text);
+    // the breakdown and the sign hint follow what is typed and where the cursor is
+    _number.addListener(() => setState(() => _afterSign = _emptyPlace()));
+    _filter.addListener(_typed);
+    _afterSign = _emptyPlace();
     final s = context.read<AppState>();
     s.ensureCancelledIndex(); // the analyzer tells cancelled notations apart
     // open the tree at the last class of the initial number
@@ -71,128 +91,156 @@ class _UdcBuilderState extends State<UdcBuilder> {
     if (parts.isNotEmpty) {
       final code = parts.last.code;
       _selected = code;
-      String? p = s.udc.byCode[code]?.parent;
-      while (p != null) {
-        _expanded.add(p);
-        p = s.udc.byCode[p]?.parent;
-      }
+      _expanded.addAll(udcAncestors(s.udc, code));
     }
+  }
+
+  /// The search runs a moment after the last key when the tree is big (the full UDC: 72,000 classes, ~0.1 s).
+  void _typed() {
+    if (_filter.text == _query) return;
+    _typing?.cancel();
+    final big = context.read<AppState>().udc.byCode.length > 5000;
+    _typing = Timer(Duration(milliseconds: big ? 150 : 0), () {
+      if (mounted) setState(() => _query = _filter.text);
+    });
   }
 
   @override
   void dispose() {
+    _typing?.cancel();
     _number.dispose();
     _filter.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
-  static bool _endsWithSign(String t) {
-    final parts = lexUdc(t);
-    return parts.isNotEmpty && parts.last.kind == 'sign';
+  /// Where the person left the cursor in the box (the end when it was never placed).
+  int get _cursor {
+    final sel = _number.selection;
+    final n = _number.text.length;
+    return sel.isValid && sel.extentOffset <= n ? sel.extentOffset : n;
   }
 
-  void _set(String text) {
-    _number.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+  bool _emptyPlace() => _number.text.trim().isNotEmpty && udcEmptySlot(_number.text, _cursor);
+
+  void _apply(UdcEdit e) {
+    _number.value = TextEditingValue(
+      text: e.text,
+      selection: e.selectEnd == null
+          ? TextSelection.collapsed(offset: e.cursor)
+          : TextSelection(baseOffset: e.cursor, extentOffset: e.selectEnd!),
+    );
   }
 
-  /// Start of the last "segment" (main number with its auxiliaries) of the text: after the last sign.
-  int _segmentStart(String t) {
-    final parts = lexUdc(t);
-    for (var i = parts.length - 1; i >= 0; i--) {
-      if (parts[i].kind == 'sign') return parts[i].end;
-    }
-    return 0;
-  }
-
-  /// The rules of a click are explained in the help (udc_help.dart, "How the Number builder works").
+  /// The rules of a click are explained in the help (udc_help.dart, "How the Number builder works") and in
+  /// core/udc_edit.dart.
   void _onClass(String node) {
+    if (_picking) return _toggleScope(node);
     setState(() => _selected = node);
-    if (node.contains('...')) return _onPattern(node);
-    final code = node;
-    final clicked = lexUdc(code);
+    if (node.contains('...')) return _apply(udcInsertPattern(_number.text, _cursor, node));
+    final clicked = lexUdc(node);
     if (clicked.isEmpty) return;
-    if (clicked.length == 1 && clicked.first.kind == 'sign') return _onSign(code); // a sign node of the tree (':', '+')
-    final t = _number.text.trimRight();
-    if (t.isEmpty || _afterSign) {
-      _set('$t$code');
-      _afterSign = false;
+    if (clicked.length == 1 && clicked.first.kind == 'sign') return _onSign(node); // a sign node of the tree (':', '+')
+    _apply(udcInsertClass(_number.text, _cursor, node));
+  }
+
+  void _onSign(String sign) => setState(() => _apply(udcInsertSign(_number.text, _cursor, sign)));
+
+  void _backspace() => setState(() => _apply(udcBackspace(_number.text, _cursor)));
+
+  // ---------------------------------------------------------------------------------------------- tree search
+  Set<String> get _open => {..._expanded, ..._searchOpen};
+
+  List<String> get _walk => _result.walk(_chip);
+
+  /// Runs the search again when its text, its scope, the language or the tree changed: back to the first match.
+  void _refresh(AppState s) {
+    final key = '$_query\u0000${_scope.join(',')}\u0000${s.udcLang}\u0000${identityHashCode(s.udc)}';
+    if (key == _resultKey) return;
+    _resultKey = key;
+    _result = searchTree(s.udc, _query, s.udcLang, scope: _scope);
+    _chip = null;
+    _searchOpen.clear();
+    _goTo(s, 0);
+  }
+
+  /// Goes to match [i] of the walk: opens the way to it (the ways already opened stay open) and scrolls to it.
+  void _goTo(AppState s, int i) {
+    final walk = _walk;
+    if (walk.isEmpty) {
+      _pos = 0;
       return;
     }
-    final parts = lexUdc(t);
-    final last = parts.last;
-    final first = clicked.first;
-    if (first.kind == 'main') {
-      // special auxiliary listed under its class ('62-1', '53.08'): when the number already has that class (or a
-      // subdivision), only the auxiliary is added
-      final lastMain = parts.lastWhere((p) => p.kind == 'main', orElse: () => last);
-      if (clicked.length > 1 && lastMain.kind == 'main' && lastMain.value.startsWith(first.text)) {
-        _set(t + code.substring(first.end));
-      } else {
-        _set(t.substring(0, _segmentStart(t)) + code); // replaces the last part
-      }
-    } else if (last.kind == first.kind && last.kind != 'sign') {
-      _set(t.substring(0, last.start) + code + t.substring(last.end)); // same table: (46) -> (460)
+    _pos = i % walk.length;
+    if (_pos < 0) _pos += walk.length;
+    final code = walk[_pos];
+    _searchOpen.addAll(udcAncestors(s.udc, code));
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollTo(s, code));
+  }
+
+  void _step(int d) {
+    final s = context.read<AppState>();
+    setState(() => _goTo(s, _pos + d));
+  }
+
+  void _scrollTo(AppState s, String code) {
+    if (!mounted || !_scroll.hasClients) return;
+    final i = s.udc.rows(_open, lang: s.udcLang).indexWhere((r) => r.node.code == code);
+    if (i < 0) return;
+    final pos = _scroll.position;
+    final target = (i * kTreeRowHeight - pos.viewportDimension * 0.35).clamp(0.0, pos.maxScrollExtent).toDouble();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scroll.jumpTo(target);
     } else {
-      _set(t + code); // an auxiliary is added: 616 + (460) = 616(460)
+      _scroll.animateTo(target, duration: const Duration(milliseconds: 220), curve: Curves.easeOutCubic);
     }
-    _afterSign = false;
   }
 
-  /// A class written with "..." stands for a whole table: "=...-23" (Living languages) is "-23" added to a
-  /// language. If the number already has a part of that table (a language "=134.2"), the rest is added right
-  /// after it: 811=134.2 -> 811=134.2-23. If not, the whole pattern is added with "..." selected, so typing
-  /// the language replaces it.
-  void _onPattern(String node) {
-    final i = node.indexOf('...');
-    final prefix = node.substring(0, i); // "="
-    final rest = node.substring(i + 3); // "-23"
-    final t = _number.text.trimRight();
-    UdcPiece? host;
-    if (prefix.isNotEmpty) {
-      for (final p in lexUdc(t)) {
-        if (p.kind != 'sign' && p.text.startsWith(prefix)) host = p;
-      }
+  /// Keys in the search box: Enter / down arrow = next match, Shift+Enter / up arrow = previous one.
+  bool _onSearchKey(KeyEvent e) {
+    if (e is! KeyDownEvent && e is! KeyRepeatEvent) return false;
+    if (_result.isEmpty) return false;
+    final k = e.logicalKey;
+    if (k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter) {
+      _step(HardwareKeyboard.instance.isShiftPressed ? -1 : 1);
+      return true;
     }
-    if (host != null && !_afterSign) {
-      final text = t.substring(0, host.end) + rest + t.substring(host.end);
-      _number.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: host.end + rest.length));
-    } else {
-      final start = t.length + i;
-      _number.value =
-          TextEditingValue(text: t + node, selection: TextSelection(baseOffset: start, extentOffset: start + 3));
+    if (k == LogicalKeyboardKey.arrowDown) {
+      _step(1);
+      return true;
     }
-    _afterSign = false;
+    if (k == LogicalKeyboardKey.arrowUp) {
+      _step(-1);
+      return true;
+    }
+    return false;
   }
 
-  void _onSign(String sign) {
-    var t = _number.text.trimRight();
-    if (t.isEmpty && sign != '[') return;
-    final parts = lexUdc(t);
-    if (parts.isNotEmpty && parts.last.kind == 'sign' && parts.last.text != ']' && sign != '[') {
-      t = t.substring(0, parts.last.start); // a sign right after another one replaces it
-    }
+  void _toggle(String code) => setState(() {
+        if (_open.contains(code)) {
+          _expanded.remove(code);
+          _searchOpen.remove(code);
+        } else {
+          _expanded.add(code);
+        }
+      });
+
+  void _toggleScope(String code) => setState(() {
+        if (!_scope.remove(code)) _scope.add(code);
+      });
+
+  void _chooseChip(int? k) {
+    final s = context.read<AppState>();
     setState(() {
-      _set(t + sign);
-      _afterSign = sign != ']';
-    });
-  }
-
-  void _backspace() {
-    final t = _number.text.trimRight();
-    final parts = lexUdc(t);
-    setState(() {
-      if (parts.isEmpty) {
-        _set('');
-      } else {
-        _set(t.substring(0, parts.last.start));
-      }
-      _afterSign = _endsWithSign(_number.text);
+      _chip = _chip == k ? null : k;
+      _goTo(s, 0);
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
+    _refresh(s);
     final cs = Theme.of(context).colorScheme;
     final done = widget.doneLabel ?? tr('Done');
     final phone = MediaQuery.sizeOf(context).width < kWideLayout;
@@ -213,7 +261,7 @@ class _UdcBuilderState extends State<UdcBuilder> {
       const SizedBox(width: kGap),
       SquareIconButton(
         icon: Icons.backspace_outlined,
-        tooltip: tr('Remove the last part'),
+        tooltip: tr('Remove the part at the cursor'),
         size: h,
         onPressed: _number.text.isEmpty ? null : _backspace,
       ),
@@ -250,6 +298,53 @@ class _UdcBuilderState extends State<UdcBuilder> {
           : SingleChildScrollView(child: UdcBreakdown(_number.text, compact: true)),
     );
 
+    final walk = _walk;
+    final searching = !_result.isEmpty;
+    final current = walk.isEmpty ? null : walk[_pos];
+    final dim = _chip == null
+        ? const <String>{}
+        : {for (final c in _result.order) if (!_result.hits[c]!.chips.contains(_chip)) c};
+
+    // the search box with the funnel (and the classes it is limited to), then "x of N" and the arrows
+    final searchRow = LayoutBuilder(builder: (context, c) {
+      final box = SearchBox(
+        controller: _filter,
+        height: h,
+        hints: [
+          tr('words in any order · "an exact phrase" · water | energy · -exclude · electr* · 61 · 821.134.2(720)')
+        ],
+        onSubmitted: () {},
+        onKey: _onSearchKey,
+        trailing: [
+          if (_scope.isNotEmpty) _ScopeLabel(scope: _scope.toList(), maxWidth: c.maxWidth / 3, onClear: _clearScope),
+          SmallIconButton(
+            icon: _picking ? Icons.filter_alt : Icons.filter_alt_outlined,
+            color: _picking || _scope.isNotEmpty ? cs.primary : null,
+            tooltip: _picking ? tr('Done choosing classes') : tr('Search only inside classes you choose'),
+            onPressed: () => setState(() => _picking = !_picking),
+          ),
+        ],
+      );
+      return Row(children: [
+        Expanded(child: box),
+        if (searching) ...[
+          const SizedBox(width: 6),
+          Text(
+            walk.isEmpty ? tr('No matches') : tr('{x} of {n}', {'x': _pos + 1, 'n': walk.length}),
+            style: TextStyle(fontSize: kFsSmall, color: cs.onSurfaceVariant),
+          ),
+          SmallIconButton(
+              icon: Icons.keyboard_arrow_up,
+              tooltip: tr('Previous match (Shift+Enter)'),
+              onPressed: walk.isEmpty ? null : () => _step(-1)),
+          SmallIconButton(
+              icon: Icons.keyboard_arrow_down,
+              tooltip: tr('Next match (Enter)'),
+              onPressed: walk.isEmpty ? null : () => _step(1)),
+        ],
+      ]);
+    });
+
     return Column(children: [
       PaneHeader(icon: Icons.construction_outlined, title: tr('Number builder'), actions: [
         SmallIconButton(icon: Icons.help_outline, tooltip: tr('Help'), onPressed: () => showUdcHelp(context)),
@@ -276,33 +371,56 @@ class _UdcBuilderState extends State<UdcBuilder> {
         SmallIconButton(
           icon: Icons.unfold_less,
           tooltip: tr('Collapse all'),
-          onPressed: () => setState(_expanded.clear),
+          onPressed: () => setState(() {
+            _expanded.clear();
+            _searchOpen.clear();
+          }),
         ),
       ]),
       Padding(
         // the same space above (to the title) and below (to the tree)
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        child: SearchBox(
-          controller: _filter,
-          height: h,
-          hints: [tr('Find in the tree (number or name)')],
-          onSubmitted: () {},
-        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          searchRow,
+          if (_picking)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(tr('Click the classes to search in (again to remove one). Press the funnel to finish.'),
+                  style: TextStyle(fontSize: kFsSmall, color: cs.primary, fontStyle: FontStyle.italic)),
+            ),
+          if (_result.chips.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 5),
+              child: Wrap(spacing: 6, runSpacing: 4, children: [
+                _TermChip(label: tr('All'), count: _result.order.length, on: _chip == null, onTap: () => _chooseChip(null)),
+                for (var k = 0; k < _result.chips.length; k++)
+                  _TermChip(
+                      label: _result.chips[k].text,
+                      count: _result.chipCounts[k],
+                      on: _chip == k,
+                      onTap: () => _chooseChip(k)),
+              ]),
+            ),
+        ]),
       ),
       Expanded(
         child: Container(
           color: cs.surfaceContainerLowest,
           child: UdcTreeView(
             index: s.udc,
-            expanded: _expanded,
-            selected: _selected,
+            expanded: _open,
+            selected: _picking ? null : _selected,
             lang: s.udcLang,
-            filter: _filter.text,
             showUnclassified: false,
+            controller: _scroll,
+            hits: _result.hits,
+            current: current,
+            dim: dim,
+            scoped: _scope,
+            picking: _picking,
+            query: searching ? _result.query : null,
             onSelect: _onClass,
-            onToggle: (c) => setState(() {
-              if (!_expanded.remove(c)) _expanded.add(c);
-            }),
+            onToggle: _toggle,
           ),
         ),
       ),
@@ -320,6 +438,98 @@ class _UdcBuilderState extends State<UdcBuilder> {
         ]),
       ),
     ]);
+  }
+
+  void _clearScope() => setState(_scope.clear);
+}
+
+/// The classes the search is limited to, inside the search box left of the funnel: "517 · 821.134 (+2)", at most
+/// [maxWidth] wide (a third of the box), with a small x that removes them all.
+class _ScopeLabel extends StatelessWidget {
+  final List<String> scope;
+  final double maxWidth;
+  final VoidCallback onClear;
+  const _ScopeLabel({required this.scope, required this.maxWidth, required this.onClear});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final cs = Theme.of(context).colorScheme;
+    const style = TextStyle(fontSize: kFsSmall, fontWeight: FontWeight.w600);
+    final names = [for (final c in scope) s.udc.byCode[c]?.displayCode ?? c];
+    double w(String t) => (TextPainter(
+            text: TextSpan(text: t, style: DefaultTextStyle.of(context).style.merge(style)),
+            textDirection: TextDirection.ltr,
+            textScaler: MediaQuery.textScalerOf(context))
+          ..layout())
+        .width;
+    const extra = 8 + 16 + 4; // padding, the x and the space before it
+    var text = names.first;
+    for (var k = names.length; k >= 1; k--) {
+      final t = names.take(k).join(' · ') + (k < names.length ? ' (+${names.length - k})' : '');
+      text = t;
+      if (w(t) + extra <= maxWidth) break;
+    }
+    final tip = [for (final c in scope) '${s.udc.byCode[c]?.displayCode ?? c}  ${s.udc.byCode[c]?.label(s.udcLang) ?? ''}']
+        .join('\n');
+    return Tooltip(
+      message: tip,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Container(
+          margin: const EdgeInsets.only(left: 4),
+          padding: const EdgeInsets.only(left: 6, right: 2),
+          decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(kRadius)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(
+              child: Text(text,
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: style.copyWith(color: cs.onSecondaryContainer)),
+            ),
+            InkWell(
+              onTap: onClear,
+              child: Padding(
+                padding: const EdgeInsets.all(2),
+                child: Icon(Icons.close, size: 14, semanticLabel: tr('Search the whole tree'), color: cs.onSurfaceVariant),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// A chip of an OR term with how many classes it matched: "mar 19". A term with no match is greyed.
+class _TermChip extends StatelessWidget {
+  final String label;
+  final int count;
+  final bool on;
+  final VoidCallback onTap;
+  const _TermChip({required this.label, required this.count, required this.on, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final none = count == 0;
+    final fg = none ? cs.onSurfaceVariant.withValues(alpha: kFaintAlpha) : (on ? cs.onPrimary : cs.onSurface);
+    return Material(
+      color: on ? cs.primary : cs.surfaceContainerHigh,
+      shape: StadiumBorder(side: BorderSide(color: on ? cs.primary : cs.outlineVariant)),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: none ? null : onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+          child: Text.rich(
+            TextSpan(children: [
+              TextSpan(text: label),
+              TextSpan(text: '  $count', style: const TextStyle(fontWeight: FontWeight.w700)),
+            ]),
+            style: TextStyle(fontSize: kFsSmall, color: fg),
+          ),
+        ),
+      ),
+    );
   }
 }
 

@@ -193,15 +193,25 @@ const _en = <_B>[
   _P('The order may change to group a collection differently, e.g. «(410)94"19"» puts everything about Britain '
       'together. With «:» the treated subject goes first: 37:004 is “computers in education”.'),
   _H('How the Number builder works'),
-  _P('**Click a class** in the tree: it replaces the last part of the number, so you can go down from 6 to 61 '
-      'to 616 without getting “661”.'),
-  _P('**Click an auxiliary** (place, time, language...): it is added to the number, e.g. 616 + (460) = '
-      '616(460). An auxiliary of the same table replaces the previous one: (46) then (460) gives (460).'),
+  _P('Clicks go to **where you left the cursor** in the box (at the end if you never placed it).'),
+  _P('**Click a class** in the tree: it replaces the class of that part of the number and keeps its auxiliaries, '
+      'so you can go down from 6 to 61 to 616 without getting “661”, and 61(460) becomes 62(460).'),
+  _P('**Click an auxiliary** (place, time, language...): it goes into that part in the UDC order (place, time, '
+      'form, language): 2.84=113.5 + (085) = 2.84(085)=113.5. One of the same table replaces the previous '
+      'one: (46) then (460) gives (460).'),
   _P('**Press a sign** (+ / : :: [ ]) and then click a class: the class is added after the sign, e.g. 004.8 : 61 '
-      '= 004.8:61. ⌫ removes the last part. You can also type in the box.'),
-  _P('Below the box, the breakdown shows the meaning of every part.'),
+      '= 004.8:61. ⌫ removes the part at the cursor. You can also type in the box.'),
+  _P('Below the box, the breakdown shows the meaning of every part; a range (517.2/.3) also lists, in grey, the '
+      'classes it goes through.'),
   _P('A **red frame** means the number is not well written (an unclosed parenthesis, two signs in a row, a '
       'point without digits...): the message under the box says what is wrong and at which character.'),
+  _P('Under the box, **red** with a circle marks what is not valid notation (5.1888888: a point goes after every '
+      'three digits; a year of more than four digits) and **amber** with a triangle what is well written but not '
+      'in the UDC tables, cancelled, or most likely a slip (61+(075) for 61(075)). The number can still be used.'),
+  _P('**Find in the tree** uses the language of the Text box (words, "a phrase", a | b, -word, electr*) and UDC '
+      'numbers. It opens the way to one match at a time: Enter or ↓ goes to the next, Shift+Enter or ↑ back. '
+      'With | each term gets a chip with its count. The funnel limits the search to the classes you click '
+      'while it is on.'),
 ];
 
 const _enSearch = <_B>[
@@ -280,15 +290,26 @@ const _es = <_B>[
   _P('El orden puede cambiarse para agrupar una colección de otra manera; p. ej. «(410)94"19"» junta todo lo '
       'referente a Gran Bretaña. Con «:» el tema tratado va primero: 37:004 es “la computadora en la educación”.'),
   _H('Cómo funciona el constructor de números'),
-  _P('**Clic en una clase** del árbol: sustituye la última parte del número, así puedes bajar de 6 a 61 y a 616 '
-      'sin que quede “661”.'),
-  _P('**Clic en un auxiliar** (lugar, tiempo, lengua...): se añade al número, p. ej. 616 + (460) = 616(460). '
-      'Un auxiliar de la misma tabla sustituye al anterior: (46) y luego (460) da (460).'),
+  _P('Los clics van **donde dejaste el cursor** en el recuadro (al final si nunca lo pusiste).'),
+  _P('**Clic en una clase** del árbol: sustituye la clase de esa parte del número y conserva sus auxiliares, así '
+      'puedes bajar de 6 a 61 y a 616 sin que quede “661”, y 61(460) pasa a 62(460).'),
+  _P('**Clic en un auxiliar** (lugar, tiempo, lengua...): entra en esa parte en el orden de la CDU (lugar, '
+      'tiempo, forma, lengua): 2.84=113.5 + (085) = 2.84(085)=113.5. Uno de la misma tabla sustituye al '
+      'anterior: (46) y luego (460) da (460).'),
   _P('**Pulsa un signo** (+ / : :: [ ]) y después haz clic en una clase: la clase se añade tras el signo, p. ej. '
-      '004.8 : 61 = 004.8:61. ⌫ quita la última parte. También puedes escribir en el recuadro.'),
-  _P('Debajo del recuadro, el desglose muestra el significado de cada parte.'),
+      '004.8 : 61 = 004.8:61. ⌫ quita la parte del cursor. También puedes escribir en el recuadro.'),
+  _P('Debajo del recuadro, el desglose muestra el significado de cada parte; un rango (517.2/.3) muestra además, '
+      'en gris, las clases que recorre.'),
   _P('Un **marco rojo** indica que el número no está bien escrito (un paréntesis sin cerrar, dos signos '
       'seguidos, un punto sin dígitos...): el mensaje debajo del recuadro dice qué está mal y en qué carácter.'),
+  _P('Bajo el recuadro, en **rojo** con un círculo lo que no es notación válida (5.1888888: el punto va cada tres '
+      'cifras; un año de más de cuatro cifras) y en **ámbar** con un triángulo lo que está bien escrito pero no '
+      'está en las tablas, está cancelado o casi seguro es un descuido (61+(075) por 61(075)). El número se '
+      'puede usar igual.'),
+  _P('**Buscar en el árbol** usa el lenguaje del recuadro Texto (palabras, "una frase", a | b, -palabra, '
+      'electr*) y números CDU. Abre el camino a una coincidencia cada vez: Intro o ↓ pasa a la siguiente, '
+      'Mayús+Intro o ↑ a la anterior. Con | cada término tiene una ficha con su cuenta. El embudo limita la '
+      'búsqueda a las clases que pulses mientras está activo.'),
 ];
 
 const _esSearch = <_B>[

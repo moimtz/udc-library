@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
 import '../core/i18n.dart';
+import '../core/models.dart';
 import '../core/theme.dart';
 import '../core/udc_notation.dart';
 import '../core/udc_syntax.dart';
@@ -60,6 +61,7 @@ class UdcBreakdown extends StatelessWidget {
         final marked = m.isError || m.isWarning;
         final mark = m.isError ? cs.error : warn;
         final muted = sign || !m.exact;
+        final cancelled = m.status == UdcStatus.cancelled; // the whole line slanted, the number struck through
         final label = Text(
           m.cancelledLabel.isNotEmpty ? m.cancelledLabel : m.label,
           maxLines: compact ? 1 : 3,
@@ -68,7 +70,6 @@ class UdcBreakdown extends StatelessWidget {
             fontSize: size,
             color: muted ? cs.onSurfaceVariant : cs.onSurface,
             fontStyle: muted ? FontStyle.italic : null,
-            decoration: m.status == UdcStatus.cancelled ? TextDecoration.lineThrough : null,
           ),
         );
         // what the tooltip tells: the problem, the broader class, the range
@@ -80,6 +81,18 @@ class UdcBreakdown extends StatelessWidget {
           if (m.range != null) tr('Range: {r}', {'r': m.range!}),
         ].whereType<String>().join('\n');
         final codeColor = marked ? mark : (sign ? cs.tertiary : cs.primary);
+        // a range: the classes it goes through, in faint grey, before its end (592/599: 593 ... 598)
+        if (m.part.rangeFrom != null && m.code.isNotEmpty) {
+          final between = udcRangeBetween(s.udc, m.part.rangeFrom!, m.code);
+          for (final n in between.take(_maxRangeRows)) {
+            rows.add(_faintRow(context, n.displayCode, n.label(s.udcLang), codeWidth, compact,
+                onTap: () => showUdcInfo(context, n.code)));
+          }
+          if (between.length > _maxRangeRows) {
+            rows.add(_faintRow(context, '', tr('... and {n} more', {'n': between.length - _maxRangeRows}), codeWidth,
+                compact));
+          }
+        }
         rows.add(InkWell(
           onTap: m.code.isEmpty ? null : () => showUdcInfo(context, m.code, note: m.range),
           child: Padding(
@@ -87,7 +100,13 @@ class UdcBreakdown extends StatelessWidget {
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               SizedBox(
                 width: codeWidth,
-                child: Text(m.shown, maxLines: 1, softWrap: false, style: codeStyle.copyWith(color: codeColor)),
+                child: Text(m.shown,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: codeStyle.copyWith(
+                        color: codeColor,
+                        fontStyle: cancelled ? FontStyle.italic : null,
+                        decoration: cancelled ? TextDecoration.lineThrough : null)),
               ),
               if (marked)
                 Padding(
@@ -102,6 +121,42 @@ class UdcBreakdown extends StatelessWidget {
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: rows);
   }
+
+  static const _maxRangeRows = 20;
+
+  /// A class a range goes through: code and name in faint grey.
+  Widget _faintRow(BuildContext context, String code, String label, double codeWidth, bool compact,
+      {VoidCallback? onTap}) {
+    final faint = Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: kFaintAlpha);
+    final style = TextStyle(fontSize: kFsSmall, color: faint);
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: compact ? 0.5 : 1.5),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(
+            width: codeWidth,
+            child: Text(code,
+                maxLines: 1,
+                softWrap: false,
+                style: style.copyWith(fontFamily: 'monospace', fontWeight: FontWeight.w700)),
+          ),
+          Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: style)),
+        ]),
+      ),
+    );
+  }
+}
+
+/// The classes of the tree strictly between the start and the end of a range, in tree order: the siblings of
+/// [to] after [from] (592/599 -> 593 ... 598). Empty when they are not siblings.
+List<UdcNode> udcRangeBetween(UdcIndex index, String from, String to) {
+  final a = index.byCode[from], b = index.byCode[to];
+  if (a == null || b == null || a.parent != b.parent) return const [];
+  final kids = index.children[index.byCode.containsKey(b.parent) ? b.parent : null] ?? const <UdcNode>[];
+  final i = kids.indexOf(a), j = kids.indexOf(b);
+  if (i < 0 || j <= i + 1) return const [];
+  return kids.sublist(i + 1, j);
 }
 
 /// The numbers of a UDC field ('53 ; 62' -> ['53', '62']).

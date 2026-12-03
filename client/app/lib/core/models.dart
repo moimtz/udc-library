@@ -2,8 +2,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'query.dart' show foldText;
-
 // foldText (lower case, no accents, same length) is the shared one: core/query.dart
 export 'query.dart' show foldText;
 
@@ -660,44 +658,23 @@ class UdcIndex {
           if (e.key != null && e.value.isNotEmpty) e.key!
       };
 
-  /// Rows to draw. With a filter, matching classes and their ancestors are
-  /// shown, all open.
-  List<TreeRow> rows(Set<String> expanded, {String filter = '', String lang = 'en'}) {
-    final f = foldText(filter.trim());
-    final Set<String>? vis = f.isEmpty ? null : _matching(f, lang);
+  /// Rows to draw: the open classes ([expanded]) show their subdivisions. A search never hides classes: it opens
+  /// the way to its matches (Number builder, core/tree_search.dart).
+  List<TreeRow> rows(Set<String> expanded, {String lang = 'en'}) {
     final out = <TreeRow>[];
     void walk(String? parent, int depth, List<bool> continues) {
-      final list = [
-        for (final n in children[parent] ?? const <UdcNode>[])
-          if (vis == null || vis.contains(n.code)) n
-      ];
+      final list = children[parent] ?? const <UdcNode>[];
       for (var i = 0; i < list.length; i++) {
         final n = list[i];
         final last = i == list.length - 1;
         final kids = hasChildren(n.code);
         out.add(TreeRow(n, depth, kids, isLast: last, continues: continues));
-        final open = vis != null ? true : expanded.contains(n.code);
-        if (kids && open) walk(n.code, depth + 1, [...continues, !last]);
+        if (kids && expanded.contains(n.code)) walk(n.code, depth + 1, [...continues, !last]);
       }
     }
 
     walk(null, 0, const []);
     return out;
-  }
-
-  Set<String> _matching(String f, String lang) {
-    final vis = <String>{};
-    for (final n in byCode.values) {
-      if (foldText(n.displayCode).startsWith(f) ||
-          foldText(n.label(lang)).contains(f) ||
-          foldText(n.includingIn(lang)).contains(f)) {
-        String? c = n.code;
-        while (c != null && vis.add(c)) {
-          c = byCode[c]?.parent;
-        }
-      }
-    }
-    return vis;
   }
 
   /// "004.8 Artificial intelligence; 61 Medical sciences" for a UDC string.

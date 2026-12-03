@@ -44,6 +44,8 @@ SIGNS = ("::", ":", "+", "/", "[", "]")
 
 # Exact, the class itself. Broader: the meaning of a broader class, as UDC intends. The rest: a warning or an error.
 EXACT, BROADER, NOT_IN_TABLES, CANCELLED, MALFORMED = "exact", "broader", "not_in_tables", "cancelled", "malformed"
+# Valid, but most likely a slip: a form auxiliary alone after "+" (61+(075), for 61(075)).
+UNUSUAL = "unusual"
 
 
 @dataclass
@@ -143,9 +145,29 @@ def _kind_of(value: str) -> str:
     return "special"
 
 
+def time_ok(run: str) -> bool:
+    """A run of digits inside a time "...": a date (it starts with 0, 1 or 2) is a year of up to four digits, then
+    month, day, hour... of two digits each ("1939", "1939.09.01"); a period (3 to 9: seasons, "327.5") follows the
+    rule of points."""
+    if run[:1] not in ("0", "1", "2"):
+        return points_ok(run)
+    groups = run.split(".")
+    if not (1 <= len(groups[0]) <= 4) or len(groups) > 6 or any(len(g) != 2 for g in groups[1:]):
+        return False
+    if not all(_digits(g) for g in groups):
+        return False
+    month = int(groups[1]) if len(groups) > 1 else 1
+    day = int(groups[2]) if len(groups) > 2 else 1
+    return 1 <= month <= 12 and 1 <= day <= 31
+
+
 def _run_error(piece: Piece) -> str | None:
-    """'malformed' when a run of digits in the piece breaks the rule of points."""
-    if piece.kind in ("time", "letters", "nonudc", "sign", "unknown"):
+    """'malformed' when a run of digits in the piece breaks the rule of points; 'bad_time' for a time that is not a
+    real date or period ("19999999")."""
+    if piece.kind == "time":
+        body = piece.text[1:-1]
+        return "bad_time" if any(not time_ok(m.group().rstrip(".")) for m in _RUN.finditer(body)) else None
+    if piece.kind in ("letters", "nonudc", "sign", "unknown"):
         return None
     body = piece.text
     if piece.kind in ("special", "view", "common", "language"):
@@ -358,6 +380,14 @@ def analyze(text: str, known, cancelled=None, compose: bool = True) -> list[Part
             last_main = p.value
         parts.append(_one(p, last_main, known, cancelled))
         i += 1
+    # valid but most likely a slip: a form alone after "+" when the term before it has a class (61+(075))
+    for k in range(2, len(parts)):
+        p = parts[k]
+        if p.kind == "form" and parts[k - 1].text == "+" and p.status in (EXACT, BROADER):
+            start = next((q.end for q in reversed(parts[:k - 1]) if q.kind == "sign" and q.text in SIGNS), 0)
+            before = text[start:parts[k - 1].start]
+            if any(q.kind == "main" and q.start >= start for q in parts[:k - 1]):
+                p.status, p.message, p.args = UNUSUAL, "form_after_plus", {"suggest": before + p.text}
     # the start of a range is the whole part before "/" (62-1/-9: 62-1, not -1)
     for k in range(2, len(parts)):
         if parts[k].range_from is not None and parts[k - 1].text == "/" and parts[k - 2].kind != "sign":

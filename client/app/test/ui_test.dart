@@ -11,6 +11,8 @@ import 'package:udc_library/core/app_state.dart';
 import 'package:udc_library/core/i18n.dart';
 import 'package:udc_library/core/keyboard.dart';
 import 'package:udc_library/core/models.dart';
+import 'package:udc_library/core/tree_search.dart';
+import 'package:udc_library/core/udc_edit.dart';
 import 'package:udc_library/core/theme.dart';
 import 'package:udc_library/core/udc_notation.dart';
 import 'package:udc_library/core/udc_syntax.dart';
@@ -72,6 +74,11 @@ UdcIndex builderTree() => UdcIndex([
       node('517.2', '517', 'Differential calculus', ord: 43),
       node('517.3', '517', 'Integral calculus', ord: 44),
       node('517.9', '517', 'Calculus of variations', ord: 45),
+      node('59', '5', 'Zoology', ord: 46),
+      node('592', '59', 'Invertebrates', ord: 47),
+      node('593', '59', 'Protozoa', ord: 48),
+      node('594', '59', 'Mollusca', ord: 49),
+      node('599', '59', 'Mammalia', ord: 49),
       node('8', null, 'Language. Linguistics. Literature', ord: 50),
       node('82', '8', 'Literature', ord: 51),
       node('821', '82', 'Literatures of individual languages', ord: 52),
@@ -889,5 +896,144 @@ void main() {
     await t.pump();
     expect(box(), '004.8:61');
     expect(t.takeException(), isNull);
+  });
+
+  group('Number builder: the cursor decides where a click goes', () {
+    String ins(String t, int c, String code) => udcInsertClass(t, c, code).text;
+    test('auxiliaries go in the citation order of their term', () {
+      expect(ins('2.84=113.5', 6, '(085)'), '2.84(085)=113.5'); // the cursor inside =113.5
+      expect(ins('2.84=113.5', 10, '(085)'), '2.84(085)=113.5'); // at the end
+      expect(ins('94"19"', 6, '(460)'), '94(460)"19"');
+      expect(ins('616', 3, '(460)'), '616(460)');
+      expect(ins('61(46)', 6, '(460)'), '61(460)'); // the same table: replaced
+      expect(ins('61(460)', 2, '(075)'), '61(460)(075)');
+    });
+    test('a main class replaces the class of the term at the cursor and keeps its auxiliaries', () {
+      final e = udcInsertClass('61(460)"19":53', 1, '62');
+      expect(e.text, '62(460)"19":53');
+      expect(e.cursor, 2);
+      expect(ins('61(460):53', 10, '54'), '61(460):54');
+      expect(ins('62', 2, '62-1'), '62-1'); // a special listed under its class: only the special
+      expect(ins('621.3', 5, '62-1'), '621.3-1');
+      expect(ins('531', 3, '53.08'), '531.08');
+    });
+    test('signs and empty places', () {
+      final a = udcInsertSign('61:62', 2, '+');
+      expect((a.text, a.cursor), ('61+:62', 3));
+      expect(udcEmptySlot(a.text, a.cursor), isTrue);
+      expect(ins(a.text, a.cursor, '63'), '61+63:62');
+      expect(udcInsertSign('61+', 3, ':').text, '61:'); // a sign right after another one replaces it
+      expect(udcInsertSign('61:62', 5, '[').text, '61:[62');
+      expect(udcEmptySlot('61+62', 3), isFalse);
+    });
+    test('remove the part at the cursor; patterns', () {
+      expect(udcBackspace('517.2/.3', 8).text, '517.2/');
+      expect(udcBackspace('61(460)=134.2', 4).text, '61=134.2');
+      expect(udcInsertPattern('811=134.2', 9, '=...-23').text, '811=134.2-23');
+      final p = udcInsertPattern('811', 3, '=...-23');
+      expect((p.text, p.cursor, p.selectEnd), ('811=...-23', 4, 7));
+    });
+  });
+
+  group('tree search (core/tree_search.dart)', () {
+    final tree = builderTree();
+    List<String> find(String q, {Set<String> scope = const {}}) => searchTree(tree, q, 'en', scope: scope).order;
+    test('words, exclusions, phrases, OR, in tree order', () {
+      expect(find('calculus'), ['517.2', '517.3', '517.9']);
+      expect(find('Cálculus -integral'), ['517.2', '517.9']);
+      expect(find('"literature in mexico"'), ['821.134.2(720)']);
+      final r = searchTree(tree, 'integral | spain', 'en');
+      expect(r.order, ['(460)', '517.3']);
+      expect([for (var k = 0; k < r.chips.length; k++) '${r.chips[k].text} ${r.chipCounts[k]}'], ['integral 1', 'spain 1']);
+      expect(r.walk(1), ['(460)']);
+      expect(searchTree(tree, 'calculus', 'en').chips, isEmpty); // no OR, no chips
+    });
+    test('numbers: by code, through the analyzer', () {
+      expect(find('517.2/.3'), ['517.2', '517.3']);
+      expect(find('821.134.2(720)'), ['821.134.2(720)']);
+      expect(find('59'), ['59', '592', '593', '594', '599']);
+      final hit = searchTree(tree, '51', 'en').hits['517']!;
+      expect(hit.code, [[0, 2]]);
+    });
+    test('the funnel limits the search to the subdivisions of the classes chosen', () {
+      expect(find('calculus', scope: {'51'}), ['517.2', '517.3', '517.9']);
+      expect(find('calculus', scope: {'8'}), isEmpty);
+      expect(find('a', scope: {'517'}).every((c) => c.startsWith('517.')), isTrue);
+    });
+  });
+
+  testWidgets('number builder search: opens only the way to the match it is on, x of N, keys, chips, funnel',
+      (t) async {
+    await setSize(t, const Size(1366, 900));
+    final s = await makeState();
+    s.udc = builderTree();
+    await t.pumpWidget(app(s, const Scaffold(body: UdcBuilder())));
+    await t.pump();
+    final box = find.byType(EditableText).at(1); // the second box: the tree search
+    await t.enterText(box, 'calculus');
+    await t.pumpAndSettle();
+    expect(find.text('1 of 3'), findsOneWidget);
+    expect(find.textContaining('Differential calculus', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Mathematics', findRichText: true), findsWidgets); // 5 and 51 open: the way down
+    expect(find.textContaining('Zoology', findRichText: true), findsOneWidget); // siblings stay visible
+    expect(find.textContaining('Spanish literature', findRichText: true), findsNothing); // not filtered, only closed
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pumpAndSettle();
+    expect(find.text('2 of 3'), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await t.pumpAndSettle();
+    expect(find.text('1 of 3'), findsOneWidget);
+    await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await t.pumpAndSettle();
+    expect(find.text('3 of 3'), findsOneWidget); // back from the first: the last
+
+    // OR: one chip per term; the ways visited stay open
+    await t.enterText(box, 'integral | spain');
+    await t.pumpAndSettle();
+    expect(find.text('1 of 2'), findsOneWidget);
+    expect(find.textContaining('Iberian Peninsula', findRichText: true), findsOneWidget); // the way to (460)
+    expect(find.textContaining('Integral calculus', findRichText: true), findsNothing); // not visited yet
+    await t.tap(find.byTooltip('Next match (Enter)'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Integral calculus', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Iberian Peninsula', findRichText: true), findsOneWidget); // still open
+    await t.tap(find.textContaining('spain', findRichText: true).last);
+    await t.pumpAndSettle();
+    expect(find.text('1 of 1'), findsOneWidget);
+
+    // funnel: choose 8, the search is limited to it
+    await t.tap(find.byTooltip('Collapse all'));
+    await t.tap(find.byTooltip('Search only inside classes you choose'));
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('Language. Linguistics', findRichText: true));
+    await t.tap(find.byTooltip('Done choosing classes'));
+    await t.pumpAndSettle();
+    await t.enterText(box, 'calculus');
+    await t.pumpAndSettle();
+    expect(find.text('No matches'), findsOneWidget);
+    expect(find.byIcon(Icons.filter_alt), findsWidgets); // the class chosen is marked in the tree
+    await t.tap(find.descendant(of: find.byType(SearchBox).at(1), matching: find.byIcon(Icons.close)).first);
+    await t.pumpAndSettle();
+    expect(find.text('1 of 3'), findsOneWidget); // the whole tree again
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('breakdown: the classes a range goes through, faint; dates and forms after "+"', (t) async {
+    await setSize(t, const Size(1366, 768));
+    final s = await makeState();
+    s.udc = builderTree();
+    await t.pumpWidget(app(s, const Scaffold(body: SingleChildScrollView(child: UdcBreakdown('592/599')))));
+    await t.pump();
+    expect(find.text('593'), findsOneWidget);
+    expect(find.text('Mollusca'), findsOneWidget);
+    expect(find.text('/599'), findsOneWidget);
+    final m = explainUdc(s.udc, '94"19999999"', 'en');
+    expect(m.last.message(s.udc, 'en'), startsWith('"19999999": not a valid date'));
+    final f = explainUdc(s.udc, '61+(4)', 'en'); // a place: fine
+    expect(f.last.status, UdcStatus.exact);
+    final g = explainUdc(UdcIndex([...s.udc.byCode.values, node('(075)', null, 'Textbooks', ord: 90)]), '61+(075)', 'en');
+    expect(g.last.message(s.udc, 'en'), '(075) after "+" is left without a class; did you mean 61(075)?');
   });
 }

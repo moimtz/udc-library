@@ -68,7 +68,11 @@
   "::",
   "[]",
   "2",
-  "37"
+  "37",
+  "(0)",
+  "(07)",
+  "(075)",
+  "\"19\""
  ],
  "cancelled": {
   "001.38": {
@@ -905,6 +909,167 @@
    ],
    "nodes": [
     "5"
+   ]
+  },
+  {
+   "text": "61+(075)",
+   "about": "valid, but most likely a slip for 61(075): a warning",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "61",
+     "start": 0,
+     "end": 2,
+     "code": "61",
+     "status": "exact"
+    },
+    {
+     "kind": "sign",
+     "text": "+",
+     "start": 2,
+     "end": 3,
+     "code": "+",
+     "status": "exact"
+    },
+    {
+     "kind": "form",
+     "text": "(075)",
+     "start": 3,
+     "end": 8,
+     "code": "(075)",
+     "status": "unusual",
+     "message": "form_after_plus",
+     "args": {
+      "suggest": "61(075)"
+     }
+    }
+   ],
+   "nodes": [
+    "61",
+    "(075)"
+   ]
+  },
+  {
+   "text": "(460)+(075)",
+   "about": "auxiliaries alone on both sides: fine",
+   "parts": [
+    {
+     "kind": "place",
+     "text": "(460)",
+     "start": 0,
+     "end": 5,
+     "code": "(460)",
+     "status": "exact"
+    },
+    {
+     "kind": "sign",
+     "text": "+",
+     "start": 5,
+     "end": 6,
+     "code": "+",
+     "status": "exact"
+    },
+    {
+     "kind": "form",
+     "text": "(075)",
+     "start": 6,
+     "end": 11,
+     "code": "(075)",
+     "status": "exact"
+    }
+   ],
+   "nodes": [
+    "(460)",
+    "(075)"
+   ]
+  },
+  {
+   "text": "94\"19999999\"",
+   "about": "a year of more than four digits",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "94",
+     "start": 0,
+     "end": 2,
+     "code": "94",
+     "status": "exact"
+    },
+    {
+     "kind": "time",
+     "text": "\"19999999\"",
+     "start": 2,
+     "end": 12,
+     "code": "\"19\"",
+     "status": "malformed",
+     "message": "bad_time",
+     "args": {
+      "nearest": "\"19\""
+     }
+    }
+   ],
+   "nodes": [
+    "94",
+    "\"19\""
+   ]
+  },
+  {
+   "text": "94\"2024.13\"",
+   "about": "a month that does not exist",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "94",
+     "start": 0,
+     "end": 2,
+     "code": "94",
+     "status": "exact"
+    },
+    {
+     "kind": "time",
+     "text": "\"2024.13\"",
+     "start": 2,
+     "end": 11,
+     "code": "",
+     "status": "malformed",
+     "message": "bad_time",
+     "args": {
+      "nearest": ""
+     }
+    }
+   ],
+   "nodes": [
+    "94"
+   ]
+  },
+  {
+   "text": "94\"1939.09.01\"",
+   "about": "a full date inside its century",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "94",
+     "start": 0,
+     "end": 2,
+     "code": "94",
+     "status": "exact"
+    },
+    {
+     "kind": "time",
+     "text": "\"1939.09.01\"",
+     "start": 2,
+     "end": 14,
+     "code": "\"19\"",
+     "status": "broader",
+     "message": "broader",
+     "args": {
+      "nearest": "\"19\""
+     }
+    }
+   ],
+   "nodes": [
+    "94",
+    "\"19\""
    ]
   }
  ]

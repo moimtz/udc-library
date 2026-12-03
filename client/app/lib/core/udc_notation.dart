@@ -60,7 +60,8 @@ class UdcMeaning {
   /// A real UDC class (or a sign): no need to mark it.
   bool get exact => part.status == UdcStatus.exact;
   bool get isError => part.status == UdcStatus.malformed;
-  bool get isWarning => part.status == UdcStatus.notInTables || part.status == UdcStatus.cancelled;
+  bool get isWarning =>
+      part.status == UdcStatus.notInTables || part.status == UdcStatus.cancelled || part.status == UdcStatus.unusual;
 
   /// The part as it is shown: a range end with its sign ('/.3'), else as typed.
   String get shown => part.rangeFrom != null ? '/${part.text}' : part.text;
@@ -77,6 +78,10 @@ class UdcMeaning {
     switch (part.message) {
       case 'malformed':
         return tr('{t}: not valid UDC notation (a point goes after every three digits: 517.2, 821.134.2)', {'t': t});
+      case 'bad_time':
+        return tr('{t}: not a valid date (a year has up to four digits, then month and day: "1939.09.01")', {'t': t});
+      case 'form_after_plus':
+        return tr('{t} after "+" is left without a class; did you mean {s}?', {'t': t, 's': part.args['suggest'] ?? ''});
       case 'range_no_start':
         return tr('{t}: the end of a range needs its start before "/" (517.2/.3)', {'t': part.text});
       case 'not_in_tables':
@@ -130,7 +135,8 @@ List<UdcMeaning> explainUdc(UdcIndex index, String udc, String lang,
 
 /// What a part of a number is worth. broader = the meaning of a broader class, as UDC intends (a special auxiliary
 /// of a broader main class, a year inside its century).
-enum UdcStatus { exact, broader, notInTables, cancelled, malformed }
+/// unusual = valid, but most likely a slip (a form alone after "+": 61+(075) for 61(075)).
+enum UdcStatus { exact, broader, notInTables, cancelled, malformed, unusual }
 
 const _statusNames = {
   UdcStatus.exact: 'exact',
@@ -138,6 +144,7 @@ const _statusNames = {
   UdcStatus.notInTables: 'not_in_tables',
   UdcStatus.cancelled: 'cancelled',
   UdcStatus.malformed: 'malformed',
+  UdcStatus.unusual: 'unusual',
 };
 
 /// A cancelled notation: when, and what replaces it.
@@ -245,8 +252,32 @@ String _kindOf(String value) {
   return 'special';
 }
 
+/// A run of digits inside a time: a date (0, 1, 2...) is a year of up to four digits, then month, day... of two
+/// digits each ("1939.09.01"); a period (3 to 9: seasons, "327.5") follows the rule of points.
+bool udcTimeOk(String run) {
+  if (!const {'0', '1', '2'}.contains(_at(run, 0))) return udcPointsOk(run);
+  final g = run.split('.');
+  if (g[0].isEmpty || g[0].length > 4 || g.length > 6 || g.skip(1).any((x) => x.length != 2)) return false;
+  if (!g.every(_digits)) return false;
+  final month = g.length > 1 ? int.parse(g[1]) : 1;
+  final day = g.length > 2 ? int.parse(g[2]) : 1;
+  return month >= 1 && month <= 12 && day >= 1 && day <= 31;
+}
+
+String _trimPoints(String r) {
+  var x = r;
+  while (x.endsWith('.')) {
+    x = x.substring(0, x.length - 1);
+  }
+  return x;
+}
+
 String? _runError(UdcPiece p) {
-  if (const {'time', 'letters', 'nonudc', 'sign', 'unknown'}.contains(p.kind)) return null;
+  if (p.kind == 'time') {
+    final body = p.text.substring(1, p.text.length - 1);
+    return _run.allMatches(body).any((m) => !udcTimeOk(_trimPoints(m.group(0)!))) ? 'bad_time' : null;
+  }
+  if (const {'letters', 'nonudc', 'sign', 'unknown'}.contains(p.kind)) return null;
   var body = p.text;
   if (const {'special', 'view', 'common', 'language'}.contains(p.kind)) body = body.substring(1);
   for (final m in _run.allMatches(body)) {
@@ -504,6 +535,26 @@ List<UdcAnalyzedPart> analyzeUdc(String text, bool Function(String code) known,
     if (p.kind == 'main') lastMain = p.value;
     parts.add(_one(p, lastMain, known, cancelled));
     i++;
+  }
+  // valid but most likely a slip: a form alone after "+" when the term before it has a class (61+(075))
+  for (var k = 2; k < parts.length; k++) {
+    final p = parts[k];
+    if (p.kind == 'form' && parts[k - 1].text == '+' && (p.status == UdcStatus.exact || p.status == UdcStatus.broader)) {
+      var start = 0;
+      for (var j = k - 2; j >= 0; j--) {
+        if (parts[j].kind == 'sign' && _signTexts.contains(parts[j].text)) {
+          start = parts[j].end;
+          break;
+        }
+      }
+      final before = text.substring(start, parts[k - 1].start);
+      if (parts.take(k - 1).any((q) => q.kind == 'main' && q.start >= start)) {
+        p
+          ..status = UdcStatus.unusual
+          ..message = 'form_after_plus'
+          ..args = {'suggest': before + p.text};
+      }
+    }
   }
   // the start of a range is the whole part before "/" (62-1/-9: 62-1, not -1)
   for (var k = 2; k < parts.length; k++) {

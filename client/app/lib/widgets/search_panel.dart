@@ -353,6 +353,10 @@ class _FoldState extends State<_Fold> with SingleTickerProviderStateMixin {
 /// replaces it, and only what was typed stays (in the normal colour). [controller] never contains the example:
 /// the search sees an empty box.
 /// [label] (phone): the name of the box, written on its border.
+/// [controller] also follows the cursor (its selection), so whoever owns it knows where the person left it.
+/// [onKey]: keys the owner handles before the text field (true = handled), e.g. Enter / Shift+Enter / arrows.
+/// [trailing]: widgets inside the frame, before the clear button. With them, a text too long for its room ends with
+/// "..." while the box does not have the focus.
 class SearchBox extends StatefulWidget {
   final TextEditingController controller;
   final List<String> hints;
@@ -361,6 +365,8 @@ class SearchBox extends StatefulWidget {
   final String? label;
   final double height;
   final UdcSyntaxError? Function(String text)? validator; // UDC boxes: red frame and a warning while wrong
+  final bool Function(KeyEvent event)? onKey;
+  final List<Widget> trailing;
   const SearchBox({
     super.key,
     required this.controller,
@@ -370,6 +376,8 @@ class SearchBox extends StatefulWidget {
     this.label,
     this.height = kControlHeight,
     this.validator,
+    this.onKey,
+    this.trailing = const [],
   });
 
   @override
@@ -387,6 +395,8 @@ class SearchBoxState extends State<SearchBox> {
   void initState() {
     super.initState();
     _focus.addListener(() => setState(() {}));
+    _focus.onKeyEvent = (node, e) =>
+        widget.onKey != null && !_example && widget.onKey!(e) ? KeyEventResult.handled : KeyEventResult.ignored;
     widget.controller.addListener(_fromOutside);
     _box.addListener(_toOutside);
     _fromOutside();
@@ -405,7 +415,7 @@ class SearchBoxState extends State<SearchBox> {
       if (!_example) _showExample();
       return;
     }
-    if (_example || _box.text != v.text) {
+    if (_example || _box.text != v.text || (v.selection.isValid && _box.selection != v.selection)) {
       _example = false;
       _box.value = v;
       if (mounted) setState(() {});
@@ -415,7 +425,7 @@ class SearchBoxState extends State<SearchBox> {
   /// What the person typed goes to the search state (never the example).
   void _toOutside() {
     if (_example) return;
-    if (widget.controller.text != _box.text) widget.controller.value = _box.value;
+    if (widget.controller.value != _box.value) widget.controller.value = _box.value; // the text, or the cursor
     if (_box.text.isEmpty) {
       _showExample();
     } else if (mounted) {
@@ -439,6 +449,34 @@ class SearchBoxState extends State<SearchBox> {
     final typed = now.text.substring(p, now.text.length - q); // empty for a deletion
     _example = false;
     return TextEditingValue(text: typed, selection: TextSelection.collapsed(offset: typed.length));
+  }
+
+  /// The text field. With [SearchBox.trailing], a text that does not fit ends with "..." while the box does not have
+  /// the focus: the same text drawn on top (taps go through to the field, which takes the focus).
+  Widget _field(TextStyle style, bool focused) {
+    final field = TextField(
+      controller: _box,
+      focusNode: _focus,
+      onSubmitted: (_) => widget.onSubmitted(),
+      textInputAction: TextInputAction.search,
+      inputFormatters: [TextInputFormatter.withFunction(_format)],
+      style: style,
+      decoration: const InputDecoration.collapsed(hintText: null),
+    );
+    if (widget.trailing.isEmpty || focused || _example || _box.text.isEmpty) return field;
+    return LayoutBuilder(builder: (context, c) {
+      final tp = TextPainter(
+          text: TextSpan(text: _box.text, style: style),
+          textDirection: TextDirection.ltr,
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 1)
+        ..layout();
+      if (tp.width <= c.maxWidth) return field;
+      return Stack(alignment: Alignment.centerLeft, children: [
+        Opacity(opacity: 0, child: field),
+        IgnorePointer(child: Text(_box.text, maxLines: 1, overflow: TextOverflow.ellipsis, style: style)),
+      ]);
+    });
   }
 
   @override
@@ -467,19 +505,10 @@ class SearchBoxState extends State<SearchBox> {
         borderRadius: BorderRadius.circular(kRadius),
       ),
       child: Row(children: [
-        Expanded(
-          child: TextField(
-            controller: _box,
-            focusNode: _focus,
-            onSubmitted: (_) => widget.onSubmitted(),
-            textInputAction: TextInputAction.search,
-            inputFormatters: [TextInputFormatter.withFunction(_format)],
-            style: style,
-            decoration: const InputDecoration.collapsed(hintText: null),
-          ),
-        ),
+        Expanded(child: _field(style, focused)),
         if (error != null)
           Tooltip(message: error.text, child: Icon(Icons.error_outline, size: 16, color: cs.error)),
+        ...widget.trailing,
         _ClearButton(widget.controller),
       ]),
     );

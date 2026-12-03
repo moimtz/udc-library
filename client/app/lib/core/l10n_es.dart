@@ -172,11 +172,28 @@ const es = <String, String>{
   'non-UDC notation': 'notación ajena a la CDU',
   '{a} to {b}': 'de {a} a {b}',
   'Range: {r}': 'Rango: {r}',
+  '... and {n} more': '... y {n} más',
+  'Remove the part at the cursor': 'Quitar la parte del cursor',
+  'words in any order · "an exact phrase" · water | energy · -exclude · electr* · 61 · 821.134.2(720)':
+      'palabras en cualquier orden · "una frase exacta" · agua | energía · -excluir · electr* · 61 · 821.134.2(720)',
+  'Done choosing classes': 'Terminar de elegir clases',
+  'Search only inside classes you choose': 'Buscar solo dentro de las clases que elijas',
+  'No matches': 'Sin coincidencias',
+  '{x} of {n}': '{x} de {n}',
+  'Previous match (Shift+Enter)': 'Coincidencia anterior (Mayús+Intro)',
+  'Next match (Enter)': 'Coincidencia siguiente (Intro)',
+  'Click the classes to search in (again to remove one). Press the funnel to finish.':
+      'Haz clic en las clases donde buscar (otra vez para quitar una). Pulsa el embudo para terminar.',
+  'All': 'Todo',
+  'Search the whole tree': 'Buscar en todo el árbol',
   '{t}: not valid UDC notation (a point goes after every three digits: 517.2, 821.134.2)':
       '{t}: notación CDU no válida (el punto va cada tres cifras: 517.2, 821.134.2)',
   '{t}: the end of a range needs its start before "/" (517.2/.3)':
       '{t}: el final de un rango necesita su inicio antes de "/" (517.2/.3)',
   '{t}: not in the UDC tables': '{t}: no está en las tablas de la CDU',
+  '{t}: not a valid date (a year has up to four digits, then month and day: "1939.09.01")':
+      '{t}: no es una fecha válida (el año tiene hasta cuatro cifras; luego mes y día: "1939.09.01")',
+  '{t} after "+" is left without a class; did you mean {s}?': '{t} después de "+" queda sin clase; ¿querías {s}?',
   '{t}: not in the UDC tables; meaning of the nearest class: {c}':
       '{t}: no está en las tablas de la CDU; significado de la clase más cercana: {c}',
   '{t}: cancelled in UDC ({y}), with no replacement': '{t}: cancelada en la CDU ({y}), sin reemplazo',
