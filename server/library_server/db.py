@@ -176,7 +176,7 @@ CREATE TABLE IF NOT EXISTS item_udc(
   confirmed  INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(item_id, position)
 );
-CREATE TABLE IF NOT EXISTS item_udc_nodes(                -- derived from item_udc (notation.nodes_for)
+CREATE TABLE IF NOT EXISTS item_udc_nodes(                -- derived from item_udc (udc_core.analyze.nodes_for)
   item_id   INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
   node_code TEXT NOT NULL REFERENCES udc_nodes(code),
   PRIMARY KEY(item_id, node_code)
@@ -249,6 +249,7 @@ def init_db() -> None:
         conn.executescript(SCHEMA)
         catalog.sync(conn)
         udc.seed_minimal(conn)
+        udc.sync_item_links(conn)   # once, when the UDC analyzer finds the nodes differently
         conn.commit()
     finally:
         conn.close()

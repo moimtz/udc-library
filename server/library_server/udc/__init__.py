@@ -2,7 +2,7 @@
 import json
 import re
 
-from udc_core import notation
+from udc_core import analyze
 
 
 def natural_key(code: str):
@@ -37,15 +37,26 @@ def refresh_item_nodes(conn, item_id: int, known: set[str] | None = None) -> Non
     conn.execute("DELETE FROM item_udc_nodes WHERE item_id=?", (item_id,))
     for (notation_text,) in conn.execute("SELECT notation FROM item_udc WHERE item_id=? ORDER BY position",
                                          (item_id,)).fetchall():
-        for code in notation.nodes_for(notation_text, known):
+        for code in analyze.nodes_for(notation_text, known):
             conn.execute("INSERT OR IGNORE INTO item_udc_nodes(item_id, node_code) VALUES (?,?)", (item_id, code))
 
 
 def rebuild_all_item_links(conn) -> None:
-    """Call after importing a new UDC tree."""
+    """Call after importing a new UDC tree (and when the way nodes are found changes: sync_item_links)."""
     known = {r[0] for r in conn.execute("SELECT code FROM udc_nodes")}
     for (item_id,) in conn.execute("SELECT DISTINCT item_id FROM item_udc").fetchall():
         refresh_item_nodes(conn, item_id, known)
+    conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('udc_nodes_version', ?)", (analyze.NODES_VERSION,))
+
+
+def sync_item_links(conn) -> bool:
+    """Rebuild item_udc_nodes once when udc_core's nodes_for changed (analyze.NODES_VERSION), e.g. pre-composed
+    classes indexed as a whole in version 2. Returns True if it rebuilt."""
+    row = conn.execute("SELECT value FROM meta WHERE key='udc_nodes_version'").fetchone()
+    if row and row[0] == analyze.NODES_VERSION:
+        return False
+    rebuild_all_item_links(conn)
+    return True
 
 
 def tree_payload(conn) -> list[dict]:

@@ -1,0 +1,882 @@
+{
+ "about": "Cases of the UDC analyzer (shared/python/udc_core/analyze.py). The app's port (client/app/lib/core/udc_notation.dart) must give the same answers: both tests read this file. 'tree' and 'cancelled' are the lookup the cases use (real codes of the UDC Summary). Each case: the parts of the text (fields left out when empty: value = text, no message/args/range_from, composed false) and the tree nodes of the item (nodes_for).",
+ "nodes_version": "2",
+ "tree": [
+  "0",
+  "004",
+  "004.8",
+  "001",
+  "001.3",
+  "001.31",
+  "025",
+  "025.4",
+  "025.4.01",
+  "06",
+  "06.01",
+  "06.05",
+  "5",
+  "51",
+  "517",
+  "517.2",
+  "517.3",
+  "517.9",
+  "53",
+  "53.08",
+  "531",
+  "59",
+  "592",
+  "599",
+  "6",
+  "61",
+  "62",
+  "62-1",
+  "62-9",
+  "621",
+  "621.3",
+  "622",
+  "622.341",
+  "8",
+  "81",
+  "81`342",
+  "811",
+  "811.134.2",
+  "82",
+  "821",
+  "821.134",
+  "821.134.2",
+  "821.134.2(720)",
+  "9",
+  "94",
+  "94(460)",
+  "(4)",
+  "(46)",
+  "(460)",
+  "(469)",
+  "(7)",
+  "(72)",
+  "(720)",
+  "=134",
+  "=134.2",
+  "\"1\"",
+  "\"18\"",
+  "-05",
+  "A/Z",
+  "*",
+  "+",
+  "/",
+  ":",
+  "::",
+  "[]",
+  "2",
+  "37"
+ ],
+ "cancelled": {
+  "001.38": {
+   "year": 2002,
+   "replaced_by": [
+    "001.31"
+   ]
+  }
+ },
+ "cases": [
+  {
+   "text": "821.134.2(720)",
+   "about": "pre-composed class: one part",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "821.134.2(720)",
+     "start": 0,
+     "end": 14,
+     "code": "821.134.2(720)",
+     "status": "exact",
+     "composed": true
+    }
+   ],
+   "nodes": [
+    "821.134.2",
+    "(720)",
+    "821.134.2(720)"
+   ]
+  },
+  {
+   "text": "94(460)\"1850\"",
+   "about": "pre-composed, then a year inside its century",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "94(460)",
+     "start": 0,
+     "end": 7,
+     "code": "94(460)",
+     "status": "exact",
+     "composed": true
+    },
+    {
+     "kind": "time",
+     "text": "\"1850\"",
+     "start": 7,
+     "end": 13,
+     "code": "\"18\"",
+     "status": "broader",
+     "message": "broader",
+     "args": {
+      "nearest": "\"18\""
+     }
+    }
+   ],
+   "nodes": [
+    "94",
+    "(460)",
+    "94(460)",
+    "\"18\""
+   ]
+  },
+  {
+   "text": "62-1",
+   "about": "a special auxiliary that the tree has with its main class",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "62-1",
+     "start": 0,
+     "end": 4,
+     "code": "62-1",
+     "status": "exact",
+     "composed": true
+    }
+   ],
+   "nodes": [
+    "62",
+    "62-1"
+   ]
+  },
+  {
+   "text": "53.08",
+   "about": "main + special .08, in the tree as one class",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "53.08",
+     "start": 0,
+     "end": 5,
+     "code": "53.08",
+     "status": "exact",
+     "composed": true
+    }
+   ],
+   "nodes": [
+    "53",
+    "53.08"
+   ]
+  },
+  {
+   "text": "025.4.01",
+   "about": "a point after a short group only before a special .0",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "025.4.01",
+     "start": 0,
+     "end": 8,
+     "code": "025.4.01",
+     "status": "exact",
+     "composed": true
+    }
+   ],
+   "nodes": [
+    "025.4",
+    "025.4.01"
+   ]
+  },
+  {
+   "text": "517.2/.3",
+   "about": "range: .3 is 517.3",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "517.2",
+     "start": 0,
+     "end": 5,
+     "code": "517.2",
+     "status": "exact"
+    },
+    {
+     "kind": "sign",
+     "text": "/",
+     "start": 5,
+     "end": 6,
+     "code": "/",
+     "status": "exact"
+    },
+    {
+     "kind": "main",
+     "text": ".3",
+     "start": 6,
+     "end": 8,
+     "code": "517.3",
+     "status": "exact",
+     "value": "517.3",
+     "range_from": "517.2"
+    }
+   ],
+   "nodes": [
+    "517.2",
+    "517.3"
+   ]
+  },
+  {
+   "text": "622.341.1/.2",
+   "about": "range: .2 is 622.341.2 (both more detailed than the tree)",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "622.341.1",
+     "start": 0,
+     "end": 9,
+     "code": "622.341",
+     "status": "not_in_tables",
+     "message": "not_in_tables",
+     "args": {
+      "nearest": "622.341"
+     }
+    },
+    {
+     "kind": "sign",
+     "text": "/",
+     "start": 9,
+     "end": 10,
+     "code": "/",
+     "status": "exact"
+    },
+    {
+     "kind": "main",
+     "text": ".2",
+     "start": 10,
+     "end": 12,
+     "code": "622.341",
+     "status": "not_in_tables",
+     "value": "622.341.2",
+     "message": "not_in_tables",
+     "args": {
+      "nearest": "622.341"
+     },
+     "range_from": "622.341.1"
+    }
+   ],
+   "nodes": [
+    "622.341"
+   ]
+  },
+  {
+   "text": "62-1/-9",
+   "about": "range of special auxiliaries: -9 of 62",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "62-1",
+     "start": 0,
+     "end": 4,
+     "code": "62-1",
+     "status": "exact",
+     "composed": true
+    },
+    {
+     "kind": "sign",
+     "text": "/",
+     "start": 4,
+     "end": 5,
+     "code": "/",
+     "status": "exact"
+    },
+    {
+     "kind": "special",
+     "text": "-9",
+     "start": 5,
+     "end": 7,
+     "code": "62-9",
+     "status": "exact",
+     "range_from": "62-1"
+    }
+   ],
+   "nodes": [
+    "62",
+    "62-1",
+    "62-9"
+   ]
+  },
+  {
+   "text": "06.01/.05",
+   "about": "range of special auxiliaries .0",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "06.01",
+     "start": 0,
+     "end": 5,
+     "code": "06.01",
+     "status": "exact",
+     "composed": true
+    },
+    {
+     "kind": "sign",
+     "text": "/",
+     "start": 5,
+     "end": 6,
+     "code": "/",
+     "status": "exact"
+    },
+    {
+     "kind": "special",
+     "text": ".05",
+     "start": 6,
+     "end": 9,
+     "code": "06.05",
+     "status": "exact",
+     "range_from": "06.01"
+    }
+   ],
+   "nodes": [
+    "06",
+    "06.01",
+    "06.05"
+   ]
+  },
+  {
+   "text": "(460)/(469)",
+   "about": "range of places",
+   "parts": [
+    {
+     "kind": "place",
+     "text": "(460)",
+     "start": 0,
+     "end": 5,
+     "code": "(460)",
+     "status": "exact"
+    },
+    {
+     "kind": "sign",
+     "text": "/",
+     "start": 5,
+     "end": 6,
+     "code": "/",
+     "status": "exact"
+    },
+    {
+     "kind": "place",
+     "text": "(469)",
+     "start": 6,
+     "end": 11,
+     "code": "(469)",
+     "status": "exact",
+     "range_from": "(460)"
+    }
+   ],
+   "nodes": [
+    "(460)",
+    "(469)"
+   ]
+  },
+  {
+   "text": "592/599",
+   "about": "full range",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "592",
+     "start": 0,
+     "end": 3,
+     "code": "592",
+     "status": "exact"
+    },
+    {
+     "kind": "sign",
+     "text": "/",
+     "start": 3,
+     "end": 4,
+     "code": "/",
+     "status": "exact"
+    },
+    {
+     "kind": "main",
+     "text": "599",
+     "start": 4,
+     "end": 7,
+     "code": "599",
+     "status": "exact",
+     "range_from": "592"
+    }
+   ],
+   "nodes": [
+    "592",
+    "599"
+   ]
+  },
+  {
+   "text": "/.3",
+   "about": "end of a range with no start",
+   "parts": [
+    {
+     "kind": "sign",
+     "text": "/",
+     "start": 0,
+     "end": 1,
+     "code": "/",
+     "status": "exact"
+    },
+    {
+     "kind": "main",
+     "text": ".3",
+     "start": 1,
+     "end": 3,
+     "code": "",
+     "status": "malformed",
+     "message": "range_no_start",
+     "args": {
+      "nearest": ""
+     }
+    }
+   ],
+   "nodes": []
+  },
+  {
+   "text": "5.1888888",
+   "about": "malformed: no point after three digits",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "5.1888888",
+     "start": 0,
+     "end": 9,
+     "code": "5",
+     "status": "malformed",
+     "message": "malformed",
+     "args": {
+      "nearest": "5"
+     }
+    }
+   ],
+   "nodes": [
+    "5"
+   ]
+  },
+  {
+   "text": "51.7",
+   "about": "malformed: a point after two digits",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "51.7",
+     "start": 0,
+     "end": 4,
+     "code": "51",
+     "status": "malformed",
+     "message": "malformed",
+     "args": {
+      "nearest": "51"
+     }
+    }
+   ],
+   "nodes": [
+    "51"
+   ]
+  },
+  {
+   "text": "517.99",
+   "about": "well formed, not in the tables",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "517.99",
+     "start": 0,
+     "end": 6,
+     "code": "517.9",
+     "status": "not_in_tables",
+     "message": "not_in_tables",
+     "args": {
+      "nearest": "517.9"
+     }
+    }
+   ],
+   "nodes": [
+    "517.9"
+   ]
+  },
+  {
+   "text": "53.088",
+   "about": "a special more detailed than the tree",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "53",
+     "start": 0,
+     "end": 2,
+     "code": "53",
+     "status": "exact"
+    },
+    {
+     "kind": "special",
+     "text": ".088",
+     "start": 2,
+     "end": 6,
+     "code": "53.08",
+     "status": "not_in_tables",
+     "message": "not_in_tables",
+     "args": {
+      "nearest": "53.08"
+     }
+    }
+   ],
+   "nodes": [
+    "53",
+    "53.08"
+   ]
+  },
+  {
+   "text": "531.08",
+   "about": "rule 3: main 531 + special .08 of a broader class",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "531",
+     "start": 0,
+     "end": 3,
+     "code": "531",
+     "status": "exact"
+    },
+    {
+     "kind": "special",
+     "text": ".08",
+     "start": 3,
+     "end": 6,
+     "code": "53.08",
+     "status": "broader",
+     "message": "broader",
+     "args": {
+      "nearest": "53.08"
+     }
+    }
+   ],
+   "nodes": [
+    "531",
+    "53.08"
+   ]
+  },
+  {
+   "text": "621.3-1",
+   "about": "a special of a broader main class (legitimate)",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "621.3",
+     "start": 0,
+     "end": 5,
+     "code": "621.3",
+     "status": "exact"
+    },
+    {
+     "kind": "special",
+     "text": "-1",
+     "start": 5,
+     "end": 7,
+     "code": "62-1",
+     "status": "broader",
+     "message": "broader",
+     "args": {
+      "nearest": "62-1"
+     }
+    }
+   ],
+   "nodes": [
+    "621.3",
+    "62-1"
+   ]
+  },
+  {
+   "text": "811.134.2'342",
+   "about": "' and ` are the same sign",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "811.134.2",
+     "start": 0,
+     "end": 9,
+     "code": "811.134.2",
+     "status": "exact"
+    },
+    {
+     "kind": "special",
+     "text": "'342",
+     "start": 9,
+     "end": 13,
+     "code": "81`342",
+     "status": "broader",
+     "value": "`342",
+     "message": "broader",
+     "args": {
+      "nearest": "81`342"
+     }
+    }
+   ],
+   "nodes": [
+    "811.134.2",
+    "81`342"
+   ]
+  },
+  {
+   "text": "004.8:61(460)=134.2\"18\"",
+   "about": "relation and common auxiliaries",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "004.8",
+     "start": 0,
+     "end": 5,
+     "code": "004.8",
+     "status": "exact"
+    },
+    {
+     "kind": "sign",
+     "text": ":",
+     "start": 5,
+     "end": 6,
+     "code": ":",
+     "status": "exact"
+    },
+    {
+     "kind": "main",
+     "text": "61",
+     "start": 6,
+     "end": 8,
+     "code": "61",
+     "status": "exact"
+    },
+    {
+     "kind": "place",
+     "text": "(460)",
+     "start": 8,
+     "end": 13,
+     "code": "(460)",
+     "status": "exact"
+    },
+    {
+     "kind": "language",
+     "text": "=134.2",
+     "start": 13,
+     "end": 19,
+     "code": "=134.2",
+     "status": "exact"
+    },
+    {
+     "kind": "time",
+     "text": "\"18\"",
+     "start": 19,
+     "end": 23,
+     "code": "\"18\"",
+     "status": "exact"
+    }
+   ],
+   "nodes": [
+    "004.8",
+    "61",
+    "(460)",
+    "=134.2",
+    "\"18\""
+   ]
+  },
+  {
+   "text": "001.38",
+   "about": "cancelled, with its replacement",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "001.38",
+     "start": 0,
+     "end": 6,
+     "code": "001.3",
+     "status": "cancelled",
+     "message": "cancelled",
+     "args": {
+      "year": 2002,
+      "replaced_by": [
+       "001.31"
+      ],
+      "nearest": "001.3"
+     }
+    }
+   ],
+   "nodes": [
+    "001.3"
+   ]
+  },
+  {
+   "text": "37:[2+4]",
+   "about": "brackets; 4 is not a class",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "37",
+     "start": 0,
+     "end": 2,
+     "code": "37",
+     "status": "exact"
+    },
+    {
+     "kind": "sign",
+     "text": ":",
+     "start": 2,
+     "end": 3,
+     "code": ":",
+     "status": "exact"
+    },
+    {
+     "kind": "sign",
+     "text": "[",
+     "start": 3,
+     "end": 4,
+     "code": "[]",
+     "status": "exact"
+    },
+    {
+     "kind": "main",
+     "text": "2",
+     "start": 4,
+     "end": 5,
+     "code": "2",
+     "status": "exact"
+    },
+    {
+     "kind": "sign",
+     "text": "+",
+     "start": 5,
+     "end": 6,
+     "code": "+",
+     "status": "exact"
+    },
+    {
+     "kind": "main",
+     "text": "4",
+     "start": 6,
+     "end": 7,
+     "code": "",
+     "status": "not_in_tables",
+     "message": "not_in_tables",
+     "args": {
+      "nearest": ""
+     }
+    },
+    {
+     "kind": "sign",
+     "text": "]",
+     "start": 7,
+     "end": 8,
+     "code": "[]",
+     "status": "exact"
+    }
+   ],
+   "nodes": [
+    "37",
+    "2"
+   ]
+  },
+  {
+   "text": "622.341.1GOE",
+   "about": "a name in capitals",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "622.341.1",
+     "start": 0,
+     "end": 9,
+     "code": "622.341",
+     "status": "not_in_tables",
+     "message": "not_in_tables",
+     "args": {
+      "nearest": "622.341"
+     }
+    },
+    {
+     "kind": "letters",
+     "text": "GOE",
+     "start": 9,
+     "end": 12,
+     "code": "A/Z",
+     "status": "exact"
+    }
+   ],
+   "nodes": [
+    "622.341"
+   ]
+  },
+  {
+   "text": "622.341.1*Fe2O3",
+   "about": "a non-UDC notation",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "622.341.1",
+     "start": 0,
+     "end": 9,
+     "code": "622.341",
+     "status": "not_in_tables",
+     "message": "not_in_tables",
+     "args": {
+      "nearest": "622.341"
+     }
+    },
+    {
+     "kind": "nonudc",
+     "text": "*Fe2O3",
+     "start": 9,
+     "end": 15,
+     "code": "*",
+     "status": "exact"
+    }
+   ],
+   "nodes": [
+    "622.341"
+   ]
+  },
+  {
+   "text": "61(460",
+   "about": "unbalanced parenthesis",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "61",
+     "start": 0,
+     "end": 2,
+     "code": "61",
+     "status": "exact"
+    },
+    {
+     "kind": "unknown",
+     "text": "(",
+     "start": 2,
+     "end": 3,
+     "code": "",
+     "status": "malformed",
+     "message": "not_udc",
+     "args": {
+      "char": "("
+     }
+    },
+    {
+     "kind": "main",
+     "text": "460",
+     "start": 3,
+     "end": 6,
+     "code": "",
+     "status": "not_in_tables",
+     "message": "not_in_tables",
+     "args": {
+      "nearest": ""
+     }
+    }
+   ],
+   "nodes": [
+    "61"
+   ]
+  }
+ ]
+}

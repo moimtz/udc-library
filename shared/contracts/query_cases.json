@@ -1,0 +1,386 @@
+{
+ "about": "Cases of the query parser (shared/python/udc_core/query.py) and of fold(). The app's port (client/app/lib/core/query.dart) must give the same answers: both tests read this file. A term: text (folded), kind (word, phrase, number, notation), wild (has * or ?), whole (exact search). fold keeps the length.",
+ "parse": [
+  {
+   "query": "redes neuronales",
+   "exact": false,
+   "groups": [
+    [
+     {
+      "text": "redes",
+      "kind": "word",
+      "wild": false
+     }
+    ],
+    [
+     {
+      "text": "neuronales",
+      "kind": "word",
+      "wild": false
+     }
+    ]
+   ],
+   "excluded": []
+  },
+  {
+   "query": "\"an exact phrase\" water",
+   "exact": false,
+   "groups": [
+    [
+     {
+      "text": "an exact phrase",
+      "kind": "phrase",
+      "wild": false
+     }
+    ],
+    [
+     {
+      "text": "water",
+      "kind": "word",
+      "wild": false
+     }
+    ]
+   ],
+   "excluded": []
+  },
+  {
+   "query": "water | energy",
+   "exact": false,
+   "groups": [
+    [
+     {
+      "text": "water",
+      "kind": "word",
+      "wild": false
+     },
+     {
+      "text": "energy",
+      "kind": "word",
+      "wild": false
+     }
+    ]
+   ],
+   "excluded": []
+  },
+  {
+   "query": "animales OR mar OR 4.5",
+   "exact": false,
+   "groups": [
+    [
+     {
+      "text": "animales",
+      "kind": "word",
+      "wild": false
+     },
+     {
+      "text": "mar",
+      "kind": "word",
+      "wild": false
+     },
+     {
+      "text": "4.5",
+      "kind": "notation",
+      "wild": false
+     }
+    ]
+   ],
+   "excluded": []
+  },
+  {
+   "query": "water AND energy",
+   "exact": false,
+   "groups": [
+    [
+     {
+      "text": "water",
+      "kind": "word",
+      "wild": false
+     }
+    ],
+    [
+     {
+      "text": "energy",
+      "kind": "word",
+      "wild": false
+     }
+    ]
+   ],
+   "excluded": []
+  },
+  {
+   "query": "water & energy",
+   "exact": false,
+   "groups": [
+    [
+     {
+      "text": "water",
+      "kind": "word",
+      "wild": false
+     }
+    ],
+    [
+     {
+      "text": "energy",
+      "kind": "word",
+      "wild": false
+     }
+    ]
+   ],
+   "excluded": []
+  },
+  {
+   "query": "networks -social",
+   "exact": false,
+   "groups": [
+    [
+     {
+      "text": "networks",
+      "kind": "word",
+      "wild": false
+     }
+    ]
+   ],
+   "excluded": [
+    {
+     "text": "social",
+     "kind": "word",
+     "wild": false
+    }
+   ]
+  },
+  {
+   "query": "electr* organi?ation",
+   "exact": false,
+   "groups": [
+    [
+     {
+      "text": "electr*",
+      "kind": "word",
+      "wild": true
+     }
+    ],
+    [
+     {
+      "text": "organi?ation",
+      "kind": "word",
+      "wild": true
+     }
+    ]
+   ],
+   "excluded": []
+  },
+  {
+   "query": "978-84-291-4340-9",
+   "exact": false,
+   "groups": [
+    [
+     {
+      "text": "978-84-291-4340-9",
+      "kind": "number",
+      "wild": false
+     }
+    ]
+   ],
+   "excluded": []
+  },
+  {
+   "query": "\"978 84 291 4340 9\"",
+   "exact": false,
+   "groups": [
+    [
+     {
+      "text": "978 84 291 4340 9",
+      "kind": "number",
+      "wild": false
+     }
+    ]
+   ],
+   "excluded": []
+  },
+  {
+   "query": "821.134.2(720) 517.2/.3",
+   "exact": false,
+   "groups": [
+    [
+     {
+      "text": "821.134.2(720)",
+      "kind": "notation",
+      "wild": false
+     }
+    ],
+    [
+     {
+      "text": "517.2/.3",
+      "kind": "notation",
+      "wild": false
+     }
+    ]
+   ],
+   "excluded": []
+  },
+  {
+   "query": "Cálculo Diferencial",
+   "exact": false,
+   "groups": [
+    [
+     {
+      "text": "calculo",
+      "kind": "word",
+      "wild": false
+     }
+    ],
+    [
+     {
+      "text": "diferencial",
+      "kind": "word",
+      "wild": false
+     }
+    ]
+   ],
+   "excluded": []
+  },
+  {
+   "query": "| water",
+   "exact": false,
+   "groups": [
+    [
+     {
+      "text": "water",
+      "kind": "word",
+      "wild": false
+     }
+    ]
+   ],
+   "excluded": []
+  },
+  {
+   "query": "water |",
+   "exact": false,
+   "groups": [
+    [
+     {
+      "text": "water",
+      "kind": "word",
+      "wild": false
+     }
+    ]
+   ],
+   "excluded": []
+  },
+  {
+   "query": "* ? -",
+   "exact": false,
+   "groups": [
+    [
+     {
+      "text": "-",
+      "kind": "word",
+      "wild": false
+     }
+    ]
+   ],
+   "excluded": []
+  },
+  {
+   "query": "-a b",
+   "exact": false,
+   "groups": [
+    [
+     {
+      "text": "b",
+      "kind": "word",
+      "wild": false
+     }
+    ]
+   ],
+   "excluded": [
+    {
+     "text": "a",
+     "kind": "word",
+     "wild": false
+    }
+   ]
+  },
+  {
+   "query": "   ",
+   "exact": false,
+   "groups": [],
+   "excluded": []
+  },
+  {
+   "query": "Redes Neuronales",
+   "exact": true,
+   "groups": [
+    [
+     {
+      "text": "redes neuronales",
+      "kind": "phrase",
+      "wild": false,
+      "whole": true
+     }
+    ]
+   ],
+   "excluded": []
+  },
+  {
+   "query": "\"redes neuronales\"",
+   "exact": true,
+   "groups": [
+    [
+     {
+      "text": "redes neuronales",
+      "kind": "phrase",
+      "wild": false,
+      "whole": true
+     }
+    ]
+   ],
+   "excluded": []
+  },
+  {
+   "query": "electr* -x | y",
+   "exact": true,
+   "groups": [
+    [
+     {
+      "text": "electr* -x | y",
+      "kind": "phrase",
+      "wild": true,
+      "whole": true
+     }
+    ]
+   ],
+   "excluded": []
+  }
+ ],
+ "fold": [
+  {
+   "text": "Cálculo Diferencial",
+   "folded": "calculo diferencial"
+  },
+  {
+   "text": "ÁÉÍÓÚÜ áéíóúü Ññ",
+   "folded": "aeiouu aeiouu nn"
+  },
+  {
+   "text": "Straße",
+   "folded": "straße"
+  },
+  {
+   "text": "Çà ÿ Øø Ææ Łł",
+   "folded": "ca y øø ææ łł"
+  },
+  {
+   "text": "İstanbul",
+   "folded": "istanbul"
+  },
+  {
+   "text": "Ёлка Ω",
+   "folded": "елка ω"
+  },
+  {
+   "text": "ABC xyz 123 -_*?",
+   "folded": "abc xyz 123 -_*?"
+  }
+ ]
+}
