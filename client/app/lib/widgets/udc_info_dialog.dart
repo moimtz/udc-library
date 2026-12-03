@@ -11,8 +11,9 @@ import 'rich_note.dart';
 /// Information window of a UDC class: scope note, application note, information note, including,
 /// examples of combination and "see also". Also used for informative nodes
 /// (e.g. "INFORMATION ON SPECIAL AUXILIARY TABLES").
-Future<void> showUdcInfo(BuildContext context, String code) {
-  return showDialog<void>(context: context, builder: (_) => _UdcInfoDialog(code: code));
+/// [note]: a line under the title about how the class is used, e.g. the range it ends ("517.2 to 517.3").
+Future<void> showUdcInfo(BuildContext context, String code, {String? note}) {
+  return showDialog<void>(context: context, builder: (_) => _UdcInfoDialog(code: code, note: note));
 }
 
 /// Window of a cancelled notation: when it was cancelled, its old label and the classes that replace it.
@@ -22,7 +23,8 @@ Future<void> showCancelledInfo(BuildContext context, String code) {
 
 class _UdcInfoDialog extends StatefulWidget {
   final String code;
-  const _UdcInfoDialog({required this.code});
+  final String? note;
+  const _UdcInfoDialog({required this.code, this.note});
 
   @override
   State<_UdcInfoDialog> createState() => _UdcInfoDialogState();
@@ -109,6 +111,12 @@ class _UdcInfoDialogState extends State<_UdcInfoDialog> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
+                ),
+              if (widget.note != null && _history.isEmpty) // only for the class it was opened for
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                  child: Text(tr('Range: {r}', {'r': widget.note!}),
+                      style: TextStyle(fontSize: kFsSmall, fontWeight: FontWeight.w600, color: cs.primary)),
                 ),
               const Divider(height: 1),
               Flexible(child: _body(context, snap, lang)),

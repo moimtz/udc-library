@@ -166,6 +166,7 @@ class _ItemFormDialogState extends State<ItemFormDialog> {
   void initState() {
     super.initState();
     final s = context.read<AppState>();
+    s.ensureCancelledIndex(); // the UDC field warns about cancelled notations
     final enabled = s.schema.enabledTypes;
     _type = enabled.any((t) => t.code == 'book') ? 'book' : (enabled.isNotEmpty ? enabled.first.code : 'book');
     final it = widget.item;
@@ -1014,6 +1015,8 @@ class _ItemFormDialogState extends State<ItemFormDialog> {
         SquareIconButton(
             icon: Icons.account_tree_outlined, tooltip: tr('Number builder (UDC tree)'), size: 34, onPressed: _pickUdc),
       ]),
+      // what is not a real UDC class: a light warning, saving is not blocked (the syntax error is the box's own)
+      Padding(padding: const EdgeInsets.only(left: 10), child: UdcMessages(_udc, syntax: false)),
       if (_udc.text.trim().isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 6, left: 4),

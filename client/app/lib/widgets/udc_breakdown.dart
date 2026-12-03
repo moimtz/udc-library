@@ -5,17 +5,21 @@ import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../core/udc_notation.dart';
+import '../core/udc_syntax.dart';
 import 'udc_info_dialog.dart';
 
-/// Breakdown of a UDC number, one line per part, with its meaning taken from the tree:
+/// Breakdown of a UDC number, one line per part, with its meaning taken from the tree (core/udc_notation.dart):
 ///
-///     004.8   Artificial intelligence
-///     :       Simple relation
-///     61      Medical sciences
-///     (460)   Spain
+///     004.8           Artificial intelligence
+///     :               Simple relation
+///     821.134.2(720)  Spanish literature in Mexico        (a pre-composed class: one line)
+///     517.2           Differential calculus
+///     /.3             Integral calculus                   (the end of a range: 517.3)
 ///
-/// A meaning in grey italics belongs to a broader class (the number is more detailed than the tree); tapping a
-/// part opens its class information. Several numbers separated by ' ; ' are shown one after another.
+/// A meaning in grey italics belongs to a broader class (the number is more detailed than the tree, as UDC allows).
+/// A part that is not a real class is marked: red with (!) when it is not valid notation (5.1888888), amber with
+/// /!\ when it is well written but not in the tables (517.99) or cancelled. Tapping a part opens its class
+/// information. Several numbers separated by ' ; ' are shown one after another.
 class UdcBreakdown extends StatelessWidget {
   final String udc;
   final bool compact;
@@ -24,11 +28,13 @@ class UdcBreakdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
+    s.ensureCancelledIndex(); // once, in the background: cancelled notations are told apart when it arrives
     final cs = Theme.of(context).colorScheme;
-    final numbers = [for (final n in udc.split(RegExp(r'\s;\s|;'))) if (n.trim().isNotEmpty) n.trim()];
+    final warn = paletteOf(context).warning;
+    final numbers = splitUdcNumbers(udc);
     const size = kFsSmall;
     const codeStyle = TextStyle(fontFamily: 'monospace', fontSize: size, fontWeight: FontWeight.w700);
-    final explained = [for (final n in numbers) explainUdc(s.udc, n, s.udcLang)];
+    final explained = [for (final n in numbers) explainUdc(s.udc, n, s.udcLang, cancelled: s.udcCancelled)];
     // the column of the codes is as wide as the longest code plus one space (never narrower than the usual
     // width), so every meaning starts at the same place and a long code pushes the whole column, not its text
     final base = DefaultTextStyle.of(context).style.merge(codeStyle);
@@ -42,7 +48,7 @@ class UdcBreakdown extends StatelessWidget {
     final space = w(' ');
     for (final list in explained) {
       for (final m in list) {
-        final need = w(m.part.text) + space;
+        final need = w(m.shown) + space;
         if (need > codeWidth) codeWidth = need.ceilToDouble();
       }
     }
@@ -50,32 +56,45 @@ class UdcBreakdown extends StatelessWidget {
     for (var k = 0; k < numbers.length; k++) {
       if (k > 0) rows.add(Divider(height: compact ? 8 : 12, color: cs.outlineVariant.withValues(alpha: 0.5)));
       for (final m in explained[k]) {
-        final sign = m.part.isSign;
+        final sign = m.isSign;
+        final marked = m.isError || m.isWarning;
+        final mark = m.isError ? cs.error : warn;
+        final muted = sign || !m.exact;
         final label = Text(
-          m.label,
+          m.cancelledLabel.isNotEmpty ? m.cancelledLabel : m.label,
           maxLines: compact ? 1 : 3,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: size,
-            color: sign || !m.exact ? cs.onSurfaceVariant : cs.onSurface,
-            fontStyle: sign || !m.exact ? FontStyle.italic : null,
+            color: muted ? cs.onSurfaceVariant : cs.onSurface,
+            fontStyle: muted ? FontStyle.italic : null,
+            decoration: m.status == UdcStatus.cancelled ? TextDecoration.lineThrough : null,
           ),
         );
+        // what the tooltip tells: the problem, the broader class, the range
+        final tip = [
+          m.message(s.udc, s.udcLang) ??
+              (m.status == UdcStatus.broader && m.code.isNotEmpty
+                  ? tr('Meaning of the broader class {c}', {'c': m.code})
+                  : null),
+          if (m.range != null) tr('Range: {r}', {'r': m.range!}),
+        ].whereType<String>().join('\n');
+        final codeColor = marked ? mark : (sign ? cs.tertiary : cs.primary);
         rows.add(InkWell(
-          onTap: m.code.isEmpty ? null : () => showUdcInfo(context, m.code),
+          onTap: m.code.isEmpty ? null : () => showUdcInfo(context, m.code, note: m.range),
           child: Padding(
             padding: EdgeInsets.symmetric(vertical: compact ? 0.5 : 1.5),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               SizedBox(
                 width: codeWidth,
-                child: Text(m.part.text,
-                    maxLines: 1, softWrap: false, style: codeStyle.copyWith(color: sign ? cs.tertiary : cs.primary)),
+                child: Text(m.shown, maxLines: 1, softWrap: false, style: codeStyle.copyWith(color: codeColor)),
               ),
-              Expanded(
-                child: m.exact || m.code.isEmpty
-                    ? label
-                    : Tooltip(message: tr('Meaning of the broader class {c}', {'c': m.code}), child: label),
-              ),
+              if (marked)
+                Padding(
+                  padding: const EdgeInsets.only(right: 4, top: 1),
+                  child: Icon(m.isError ? Icons.error_outline : Icons.warning_amber, size: size + 1, color: mark),
+                ),
+              Expanded(child: tip.isEmpty ? label : Tooltip(message: tip, child: label)),
             ]),
           ),
         ));
@@ -83,4 +102,68 @@ class UdcBreakdown extends StatelessWidget {
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: rows);
   }
+}
+
+/// The numbers of a UDC field ('53 ; 62' -> ['53', '62']).
+List<String> splitUdcNumbers(String udc) =>
+    [for (final n in udc.split(RegExp(r'\s;\s|;'))) if (n.trim().isNotEmpty) n.trim()];
+
+/// What is wrong with a UDC box, under it, one line each: errors first (red, (!)), then warnings (amber, /!\).
+/// A syntax error is shown alone: the parts of a badly written number are not reliable. Nothing when all is
+/// fine. [syntax]: false when the box shows its syntax error itself (the item form's errorText).
+class UdcMessages extends StatelessWidget {
+  final TextEditingController controller;
+  final bool syntax;
+  const UdcMessages(this.controller, {super.key, this.syntax = true});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: controller,
+      builder: (context, v, _) {
+        final lines = udcMessages(s, v.text, syntax: syntax);
+        if (lines.isEmpty) return const SizedBox.shrink();
+        final cs = Theme.of(context).colorScheme;
+        final warn = paletteOf(context).warning;
+        return Padding(
+          padding: const EdgeInsets.only(top: 3, left: 2),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            for (final (error, text) in lines)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 1),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1, right: 4),
+                    child: Icon(error ? Icons.error_outline : Icons.warning_amber,
+                        size: kFsTiny + 2, color: error ? cs.error : warn),
+                  ),
+                  Expanded(
+                    child: Text(text,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: kFsTiny, color: error ? cs.error : warn)),
+                  ),
+                ]),
+              ),
+          ]),
+        );
+      },
+    );
+  }
+}
+
+/// The lines of [UdcMessages]: (is an error, text), errors first.
+List<(bool, String)> udcMessages(AppState s, String text, {bool syntax = true}) {
+  final bad = checkUdcList(text);
+  if (bad != null) return syntax ? [(true, bad.text)] : const [];
+  final errors = <String>[], warnings = <String>[];
+  for (final n in splitUdcNumbers(text)) {
+    for (final m in explainUdc(s.udc, n, s.udcLang, cancelled: s.udcCancelled)) {
+      final msg = m.message(s.udc, s.udcLang);
+      if (msg == null) continue;
+      (m.isError ? errors : warnings).add(msg);
+    }
+  }
+  return [for (final e in errors) (true, e), for (final w in warnings) (false, w)];
 }

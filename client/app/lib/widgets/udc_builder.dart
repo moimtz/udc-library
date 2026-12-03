@@ -7,7 +7,7 @@ import '../core/theme.dart';
 import '../core/udc_notation.dart';
 import 'udc_breakdown.dart';
 import '../core/udc_syntax.dart';
-import 'search_panel.dart' show SearchBox, SyntaxLine;
+import 'search_panel.dart' show SearchBox;
 import 'udc_help.dart';
 import 'udc_tree_view.dart';
 
@@ -65,18 +65,16 @@ class _UdcBuilderState extends State<UdcBuilder> {
     _filter.addListener(() => setState(() {}));
     _afterSign = _endsWithSign(_number.text);
     final s = context.read<AppState>();
+    s.ensureCancelledIndex(); // the analyzer tells cancelled notations apart
     // open the tree at the last class of the initial number
-    final parts = tokenizeUdc(_number.text).where((p) => !p.isSign).toList();
+    final parts = analyzeUdc(_number.text, s.udc.byCode.containsKey).where((p) => !p.isSign && p.code.isNotEmpty);
     if (parts.isNotEmpty) {
-      final m = explainUdc(s.udc, parts.last.text, s.udcLang);
-      final code = m.isEmpty ? '' : m.first.code;
-      if (code.isNotEmpty) {
-        _selected = code;
-        String? p = s.udc.byCode[code]?.parent;
-        while (p != null) {
-          _expanded.add(p);
-          p = s.udc.byCode[p]?.parent;
-        }
+      final code = parts.last.code;
+      _selected = code;
+      String? p = s.udc.byCode[code]?.parent;
+      while (p != null) {
+        _expanded.add(p);
+        p = s.udc.byCode[p]?.parent;
       }
     }
   }
@@ -89,8 +87,8 @@ class _UdcBuilderState extends State<UdcBuilder> {
   }
 
   static bool _endsWithSign(String t) {
-    final parts = tokenizeUdc(t);
-    return parts.isNotEmpty && parts.last.isSign;
+    final parts = lexUdc(t);
+    return parts.isNotEmpty && parts.last.kind == 'sign';
   }
 
   void _set(String text) {
@@ -99,9 +97,9 @@ class _UdcBuilderState extends State<UdcBuilder> {
 
   /// Start of the last "segment" (main number with its auxiliaries) of the text: after the last sign.
   int _segmentStart(String t) {
-    final parts = tokenizeUdc(t);
+    final parts = lexUdc(t);
     for (var i = parts.length - 1; i >= 0; i--) {
-      if (parts[i].isSign) return parts[i].end;
+      if (parts[i].kind == 'sign') return parts[i].end;
     }
     return 0;
   }
@@ -111,28 +109,28 @@ class _UdcBuilderState extends State<UdcBuilder> {
     setState(() => _selected = node);
     if (node.contains('...')) return _onPattern(node);
     final code = node;
-    final clicked = tokenizeUdc(code);
+    final clicked = lexUdc(code);
     if (clicked.isEmpty) return;
-    if (clicked.length == 1 && clicked.first.isSign) return _onSign(code); // a sign node of the tree (':', '+')
+    if (clicked.length == 1 && clicked.first.kind == 'sign') return _onSign(code); // a sign node of the tree (':', '+')
     final t = _number.text.trimRight();
     if (t.isEmpty || _afterSign) {
       _set('$t$code');
       _afterSign = false;
       return;
     }
-    final parts = tokenizeUdc(t);
+    final parts = lexUdc(t);
     final last = parts.last;
     final first = clicked.first;
-    if (first.kind == UdcKind.main) {
-      // special auxiliary listed under its class ('62-1'): when the number already has that class (or a
+    if (first.kind == 'main') {
+      // special auxiliary listed under its class ('62-1', '53.08'): when the number already has that class (or a
       // subdivision), only the auxiliary is added
-      final lastMain = parts.lastWhere((p) => p.kind == UdcKind.main, orElse: () => last);
-      if (clicked.length > 1 && lastMain.kind == UdcKind.main && lastMain.text.startsWith(first.text)) {
+      final lastMain = parts.lastWhere((p) => p.kind == 'main', orElse: () => last);
+      if (clicked.length > 1 && lastMain.kind == 'main' && lastMain.value.startsWith(first.text)) {
         _set(t + code.substring(first.end));
       } else {
         _set(t.substring(0, _segmentStart(t)) + code); // replaces the last part
       }
-    } else if (last.kind == first.kind && !last.isSign) {
+    } else if (last.kind == first.kind && last.kind != 'sign') {
       _set(t.substring(0, last.start) + code + t.substring(last.end)); // same table: (46) -> (460)
     } else {
       _set(t + code); // an auxiliary is added: 616 + (460) = 616(460)
@@ -149,10 +147,10 @@ class _UdcBuilderState extends State<UdcBuilder> {
     final prefix = node.substring(0, i); // "="
     final rest = node.substring(i + 3); // "-23"
     final t = _number.text.trimRight();
-    UdcPart? host;
+    UdcPiece? host;
     if (prefix.isNotEmpty) {
-      for (final p in tokenizeUdc(t)) {
-        if (!p.isSign && p.text.startsWith(prefix)) host = p;
+      for (final p in lexUdc(t)) {
+        if (p.kind != 'sign' && p.text.startsWith(prefix)) host = p;
       }
     }
     if (host != null && !_afterSign) {
@@ -169,8 +167,8 @@ class _UdcBuilderState extends State<UdcBuilder> {
   void _onSign(String sign) {
     var t = _number.text.trimRight();
     if (t.isEmpty && sign != '[') return;
-    final parts = tokenizeUdc(t);
-    if (parts.isNotEmpty && parts.last.isSign && parts.last.text != ']' && sign != '[') {
+    final parts = lexUdc(t);
+    if (parts.isNotEmpty && parts.last.kind == 'sign' && parts.last.text != ']' && sign != '[') {
       t = t.substring(0, parts.last.start); // a sign right after another one replaces it
     }
     setState(() {
@@ -181,7 +179,7 @@ class _UdcBuilderState extends State<UdcBuilder> {
 
   void _backspace() {
     final t = _number.text.trimRight();
-    final parts = tokenizeUdc(t);
+    final parts = lexUdc(t);
     setState(() {
       if (parts.isEmpty) {
         _set('');
@@ -261,7 +259,7 @@ class _UdcBuilderState extends State<UdcBuilder> {
         padding: const EdgeInsets.all(10), // the same space above (to the title) and below (to UDC TREE)
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           numberRow,
-          SyntaxLine(_number),
+          UdcMessages(_number), // syntax error, or what is not a real class (red / amber)
           const SizedBox(height: 8),
           signs,
           if (_afterSign)

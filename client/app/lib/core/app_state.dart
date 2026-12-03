@@ -13,6 +13,7 @@ import 'i18n.dart';
 import 'models.dart';
 import 'notify.dart';
 import 'theme.dart';
+import 'udc_notation.dart';
 import 'uploads.dart';
 
 class AppState extends ChangeNotifier {
@@ -259,7 +260,23 @@ class AppState extends ChangeNotifier {
     _retry = Timer(Duration(seconds: _retryDelay), _connect);
   }
 
-  /// Loads the cancelled-notation index once (used by the tree filter). Fails silently when offline.
+  Map<String, UdcCancelInfo>? _udcCancelled;
+  List<CancelledEntry>? _udcCancelledFrom;
+
+  /// The cancelled notations (not in the current tree) as the UDC analyzer wants them; empty until
+  /// [ensureCancelledIndex] has loaded them.
+  Map<String, UdcCancelInfo> get udcCancelled {
+    final list = cancelledIndex;
+    if (list == null) return const {};
+    if (!identical(list, _udcCancelledFrom)) {
+      _udcCancelled = {for (final e in list) e.code: UdcCancelInfo(e.year, e.replacedBy, label: e.label)};
+      _udcCancelledFrom = list;
+    }
+    return _udcCancelled!;
+  }
+
+  /// Loads the cancelled-notation index once (used by the tree filter and the UDC analyzer). Fails silently when
+  /// offline.
   void ensureCancelledIndex() {
     if (cancelledIndex != null || _loadingCancelled || offline) return;
     _loadingCancelled = true;

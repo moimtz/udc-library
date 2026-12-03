@@ -1,57 +1,8 @@
 import 'i18n.dart';
 import 'models.dart';
 
-/// Splitting of a UDC number into its components, as the server does (server/notation.py, same regex).
-///
-/// '004.8:61(460)=134.2' -> 004.8 | : | 61 | (460) | =134.2. Each component knows its kind (main number,
-/// relation sign, place, language...), which the card and the Number builder use to explain it.
-
-enum UdcKind { time, paren, lang, view, special, common, rel, main, other }
-
-class UdcPart {
-  final UdcKind kind;
-  final String text;
-  final int start;
-  final int end;
-  const UdcPart(this.kind, this.text, this.start, this.end);
-  bool get isSign => kind == UdcKind.rel;
-}
-
-final _tokenRe = RegExp(r'("[^"]*")' // time
-    r'|(\([^()]*\))' // place, form, ethnic grouping...
-    r'|(=[0-9][0-9.]*)' // language
-    r'|(\.00[0-9.]*)' // point of view
-    r"|(\.0[0-9]+|-[1-9][0-9.]*|['`][0-9][0-9.]*)" // special auxiliaries
-    r'|(-0[0-9.]*)' // common auxiliaries of general characteristics
-    r'|(::|[:+/])' // relation signs
-    r'|([0-9][0-9.]*)'); // main number
-
-const _kinds = [
-  UdcKind.time, UdcKind.paren, UdcKind.lang, UdcKind.view, UdcKind.special, UdcKind.common, UdcKind.rel,
-  UdcKind.main
-];
-
-/// Components of a UDC number; characters that are not UDC notation are skipped.
-List<UdcPart> tokenizeUdc(String s) {
-  final out = <UdcPart>[];
-  var pos = 0;
-  while (pos < s.length) {
-    final m = _tokenRe.matchAsPrefix(s, pos);
-    if (m == null) {
-      if (s[pos] == '[' || s[pos] == ']') out.add(UdcPart(UdcKind.rel, s[pos], pos, pos + 1));
-      pos++;
-      continue;
-    }
-    for (var g = 1; g <= 8; g++) {
-      if (m.group(g) != null) {
-        out.add(UdcPart(_kinds[g - 1], m.group(0)!, m.start, m.end));
-        break;
-      }
-    }
-    pos = m.end;
-  }
-  return out;
-}
+// UDC numbers in the app: what each part means (explainUdc, on the analyzer at the end of this file), group nodes
+// of the tree and the names of the signs.
 
 /// Tree nodes that group classes without being one: "+, /" (Table 1a), ":, ::, []", "(1/9)", "=...",
 /// "(0...)", "62-1/-9", "*, A/Z"... Clicking them only opens or closes them, in the main tree and in the
@@ -77,89 +28,89 @@ String udcSignName(String sign) => switch (sign) {
       _ => sign,
     };
 
-/// Generic name of a kind of component, when the class itself is not in the tree.
-String udcKindName(UdcKind k, String text) => switch (k) {
-      UdcKind.time => tr('time'),
-      UdcKind.lang => tr('language'),
-      UdcKind.view => tr('point of view'),
-      UdcKind.special => tr('special auxiliary'),
-      UdcKind.common => tr('general characteristics'),
-      UdcKind.paren => text.startsWith('(0')
-          ? tr('form')
-          : text.startsWith('(=')
-              ? tr('ethnic grouping, nationality')
-              : tr('place'),
-      UdcKind.main => tr('main number'),
+/// Generic name of a kind of part, when the class itself is not in the tree.
+String udcKindName(String kind, String text) => switch (kind) {
+      'time' => tr('time'),
+      'language' => tr('language'),
+      'view' => tr('point of view'),
+      'special' => tr('special auxiliary'),
+      'common' => tr('general characteristics'),
+      'form' => tr('form'),
+      'ethnic' => tr('ethnic grouping, nationality'),
+      'place' => tr('place'),
+      'main' => tr('main number'),
+      'letters' => tr('name (A/Z)'),
+      'nonudc' => tr('non-UDC notation'),
       _ => '',
     };
 
-/// One line of the breakdown: '004.8' -> 'Artificial intelligence'. [exact] is false when the meaning is the
-/// one of a broader class (the number is more specific than the tree).
+/// One line of the breakdown: the part, the class that gives its meaning and the meaning in the app's language.
 class UdcMeaning {
-  final UdcPart part;
-  final String code; // class of the tree that gives the meaning ('' = none)
+  final UdcAnalyzedPart part;
   final String label;
-  final bool exact;
-  const UdcMeaning(this.part, this.code, this.label, this.exact);
-}
 
-/// Candidates from the most to the least specific, keeping the wrapper: (460.1) -> (460.1), (460), (46), (4).
-List<String> _shorter(String text) {
-  var pre = '', body = text, post = '';
-  if ((text.startsWith('(') || text.startsWith('"')) && text.length > 2) {
-    pre = text[0];
-    body = text.substring(1, text.length - 1);
-    post = text[text.length - 1];
-  }
-  final lead = RegExp(r'^[^0-9]*').firstMatch(body)!.group(0)!;
-  final out = <String>[];
-  while (body.length > lead.length) {
-    out.add('$pre$body$post');
-    body = body.substring(0, body.length - 1);
-    while (body.endsWith('.')) {
-      body = body.substring(0, body.length - 1);
+  /// The label of the cancelled notation itself, when the part is a cancelled one.
+  final String cancelledLabel;
+  const UdcMeaning(this.part, this.label, {this.cancelledLabel = ''});
+
+  String get code => part.code;
+  UdcStatus get status => part.status;
+  bool get isSign => part.isSign;
+
+  /// A real UDC class (or a sign): no need to mark it.
+  bool get exact => part.status == UdcStatus.exact;
+  bool get isError => part.status == UdcStatus.malformed;
+  bool get isWarning => part.status == UdcStatus.notInTables || part.status == UdcStatus.cancelled;
+
+  /// The part as it is shown: a range end with its sign ('/.3'), else as typed.
+  String get shown => part.rangeFrom != null ? '/${part.text}' : part.text;
+
+  /// The range this part ends ('517.2 to 517.3'), or null.
+  String? get range =>
+      part.rangeFrom == null ? null : tr('{a} to {b}', {'a': part.rangeFrom!, 'b': part.code.isEmpty ? part.value : part.code});
+
+  /// What is wrong, in the app's language (null when nothing is: exact and broader parts).
+  String? message(UdcIndex index, String lang) {
+    final t = shown;
+    final near = (part.args['nearest'] as String?) ?? '';
+    final nearText = near.isEmpty ? '' : '$near ${index.byCode[near]?.label(lang) ?? ''}'.trim();
+    switch (part.message) {
+      case 'malformed':
+        return tr('{t}: not valid UDC notation (a point goes after every three digits: 517.2, 821.134.2)', {'t': t});
+      case 'range_no_start':
+        return tr('{t}: the end of a range needs its start before "/" (517.2/.3)', {'t': part.text});
+      case 'not_in_tables':
+        return near.isEmpty
+            ? tr('{t}: not in the UDC tables', {'t': t})
+            : tr('{t}: not in the UDC tables; meaning of the nearest class: {c}', {'t': t, 'c': nearText});
+      case 'cancelled':
+        final repl = ((part.args['replaced_by'] as List?) ?? const []).join('; ');
+        final year = part.args['year'];
+        return repl.isEmpty
+            ? tr('{t}: cancelled in UDC ({y}), with no replacement', {'t': t, 'y': year ?? '?'})
+            : tr('{t}: cancelled in UDC ({y}); use {r}', {'t': t, 'y': year ?? '?', 'r': repl});
     }
+    return null; // not_udc is told by the syntax check
   }
-  return out;
 }
 
-/// Meaning of every component of [udc], looked up in the tree in [lang].
-List<UdcMeaning> explainUdc(UdcIndex index, String udc, String lang) {
+/// The meaning of every part of [udc], looked up in the tree in [lang]. [cancelled]: AppState.udcCancelled.
+List<UdcMeaning> explainUdc(UdcIndex index, String udc, String lang,
+    {Map<String, UdcCancelInfo> cancelled = const {}}) {
   final out = <UdcMeaning>[];
-  var lastMain = '';
-  for (final p in tokenizeUdc(udc)) {
+  final parts = analyzeUdc(udc, index.byCode.containsKey, cancelled: cancelled);
+  for (var i = 0; i < parts.length; i++) {
+    final p = parts[i];
+    // the "/" of a range goes with its end: /.3  Integral calculus
+    if (p.isSign && p.text == '/' && i + 1 < parts.length && parts[i + 1].rangeFrom != null) continue;
     if (p.isSign) {
       final node = index.byCode[p.text == '[' || p.text == ']' ? '[]' : p.text];
-      out.add(UdcMeaning(p, '', node?.label(lang) ?? udcSignName(p.text), true));
+      out.add(UdcMeaning(p, node?.label(lang) ?? udcSignName(p.text)));
       continue;
     }
-    final cands = <String>[];
-    if (p.kind == UdcKind.main) lastMain = p.text;
-    if ((p.kind == UdcKind.special || p.kind == UdcKind.view) && lastMain.isNotEmpty) {
-      // special auxiliaries sit next to their main class in the tree ('62-1')
-      var m = lastMain;
-      while (m.isNotEmpty) {
-        cands.add('$m${p.text}');
-        m = m.substring(0, m.length - 1);
-        while (m.endsWith('.')) {
-          m = m.substring(0, m.length - 1);
-        }
-      }
-    }
-    cands.addAll(_shorter(p.text));
-    String? hit;
-    for (final c in cands) {
-      if (index.byCode.containsKey(c)) {
-        hit = c;
-        break;
-      }
-    }
-    if (hit == null) {
-      out.add(UdcMeaning(p, '', udcKindName(p.kind, p.text), false));
-    } else {
-      final exact = hit == p.text || hit.endsWith(p.text);
-      out.add(UdcMeaning(p, hit, index.byCode[hit]!.label(lang), exact));
-    }
+    final node = p.code.isEmpty ? null : index.byCode[p.code];
+    final own = p.status == UdcStatus.cancelled ? cancelled[p.value] : null;
+    out.add(UdcMeaning(p, node?.label(lang) ?? udcKindName(p.kind, p.text), cancelledLabel: own?.label ?? ''));
   }
   return out;
 }
@@ -193,7 +144,8 @@ const _statusNames = {
 class UdcCancelInfo {
   final int? year;
   final List<String> replacedBy;
-  const UdcCancelInfo(this.year, this.replacedBy);
+  final String label; // its old meaning (the app has it; the shared cases do not need it)
+  const UdcCancelInfo(this.year, this.replacedBy, {this.label = ''});
 }
 
 /// A piece of a number as the lexer reads it (no tree). [kind]: main special view common language place form ethnic

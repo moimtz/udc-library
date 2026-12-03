@@ -22,6 +22,7 @@ import 'package:udc_library/screens/settings.dart';
 import 'package:udc_library/screens/trash.dart';
 import 'package:udc_library/widgets/search_panel.dart';
 import 'package:udc_library/widgets/compact_dropdown.dart';
+import 'package:udc_library/widgets/udc_breakdown.dart';
 import 'package:udc_library/widgets/udc_builder.dart';
 import 'package:udc_library/widgets/udc_tree_view.dart';
 import 'package:flutter/foundation.dart';
@@ -61,6 +62,25 @@ UdcIndex sampleTree() {
   }
   return UdcIndex(nodes);
 }
+
+/// The sample tree plus classes for the analyzer: a pre-composed class and a range.
+UdcIndex builderTree() => UdcIndex([
+      ...sampleTree().byCode.values,
+      node('5', null, 'Mathematics. Natural sciences', ord: 40),
+      node('51', '5', 'Mathematics', ord: 41),
+      node('517', '51', 'Analysis', ord: 42),
+      node('517.2', '517', 'Differential calculus', ord: 43),
+      node('517.3', '517', 'Integral calculus', ord: 44),
+      node('517.9', '517', 'Calculus of variations', ord: 45),
+      node('8', null, 'Language. Linguistics. Literature', ord: 50),
+      node('82', '8', 'Literature', ord: 51),
+      node('821', '82', 'Literatures of individual languages', ord: 52),
+      node('821.134.2', '821', 'Spanish literature', ord: 53),
+      node('821.134.2(720)', '821.134.2', 'Spanish literature in Mexico', ord: 54),
+      node('(7)', null, 'North and Central America', ord: 55),
+      node('(72)', '(7)', 'Mexico (region)', ord: 56),
+      node('(720)', '(72)', 'Mexico', ord: 57),
+    ]);
 
 Item sampleItem(int id, {bool manyAuthors = false}) => Item.fromJson({
       'id': id,
@@ -160,13 +180,111 @@ class FakeApi extends ApiClient {
 
 void main() {
   test('UDC numbers are split and explained', () {
-    final parts = tokenizeUdc('004.8:61(460)=134.2"18"62-1');
+    final parts = lexUdc('004.8:61(460)=134.2"18"62-1');
     expect(parts.map((p) => p.text), ['004.8', ':', '61', '(460)', '=134.2', '"18"', '62', '-1']);
     final m = explainUdc(sampleTree(), '004.8:61(460.1)', 'en');
     expect(m[0].label, 'Artificial intelligence');
     expect(m[1].label, 'Simple relation');
     expect(m[3].code, '(460)');
-    expect(m[3].exact, false); // (460.1) is more specific than the tree
+    expect(m[3].status, UdcStatus.notInTables); // (460.1) is not in the tree: the meaning of (460), with a warning
+    final r = explainUdc(builderTree(), '517.2/.3', 'en');
+    expect([for (final x in r) '${x.shown} ${x.label}'], ['517.2 Differential calculus', '/.3 Integral calculus']);
+    expect(r[1].range, '517.2 to 517.3');
+    expect(explainUdc(builderTree(), '821.134.2(720)', 'en').single.label, 'Spanish literature in Mexico');
+  });
+
+  /// The lines under a UDC box, top to bottom: (icon, text).
+  List<(IconData, String)> messageLines(WidgetTester t) {
+    final rows = find.descendant(of: find.byType(UdcMessages), matching: find.byType(Row));
+    final out = <(IconData, String, double)>[];
+    for (final e in rows.evaluate()) {
+      final icon = find.descendant(of: find.byWidget(e.widget), matching: find.byType(Icon)).evaluate().first.widget as Icon;
+      final text = find.descendant(of: find.byWidget(e.widget), matching: find.byType(Text)).evaluate().first.widget as Text;
+      out.add((icon.icon!, text.data!, t.getTopLeft(find.byWidget(e.widget)).dy));
+    }
+    out.sort((a, b) => a.$3.compareTo(b.$3));
+    return [for (final x in out) (x.$1, x.$2)];
+  }
+
+  for (final lang in ['en', 'es']) {
+    for (final size in [const Size(1366, 768), const Size(390, 844)]) {
+      final name = '$lang ${size.width.toInt()}';
+      testWidgets('number builder: pre-composed classes and ranges in one line each, $name', (t) async {
+        setUiLang(lang);
+        addTearDown(() => setUiLang('en'));
+        await setSize(t, size);
+        final s = await makeState();
+        s.udc = builderTree();
+        await t.pumpWidget(app(s, const Scaffold(body: UdcBuilder(initial: '821.134.2(720):517.2/.3'))));
+        await t.pump();
+        final rows = find.byType(UdcBreakdown);
+        Finder inRows(String x) => find.descendant(of: rows, matching: find.text(x));
+        expect(inRows('821.134.2(720)'), findsOneWidget);
+        expect(inRows('Spanish literature in Mexico'), findsOneWidget);
+        expect(inRows('(720)'), findsNothing); // not split
+        expect(inRows('/.3'), findsOneWidget);
+        expect(inRows('Integral calculus'), findsOneWidget);
+        expect(inRows('/'), findsNothing); // the sign goes with the end of the range
+        expect(find.byType(UdcMessages), findsOneWidget);
+        expect(messageLines(t), isEmpty); // all real classes
+        expect(t.takeException(), isNull);
+      });
+
+      testWidgets('number builder: malformed in red, not in the tables in amber, errors first, $name', (t) async {
+        setUiLang(lang);
+        addTearDown(() => setUiLang('en'));
+        await setSize(t, size);
+        final s = await makeState();
+        s.udc = builderTree();
+        await t.pumpWidget(app(s, const Scaffold(body: UdcBuilder(initial: '517.99:5.1888888'))));
+        await t.pump();
+        final lines = messageLines(t);
+        expect(lines.map((l) => l.$1), [Icons.error_outline, Icons.warning_amber]);
+        expect(lines[0].$2, startsWith(lang == 'es' ? '5.1888888: notación CDU no válida' : '5.1888888: not valid UDC'));
+        expect(lines[1].$2, contains(lang == 'es' ? 'no está en las tablas' : 'not in the UDC tables'));
+        expect(lines[1].$2, contains('517.9')); // the nearest class
+        // the parts are marked in the breakdown too (the icon, not only the colour)
+        final marks = find.descendant(of: find.byType(UdcBreakdown), matching: find.byType(Icon));
+        expect(marks.evaluate().map((e) => (e.widget as Icon).icon).toSet(), {Icons.error_outline, Icons.warning_amber});
+        expect(t.takeException(), isNull);
+      });
+    }
+  }
+
+  testWidgets('number builder: a syntax error is shown alone; a cancelled notation says what replaces it', (t) async {
+    await setSize(t, const Size(1366, 768));
+    final s = await makeState();
+    s.udc = builderTree();
+    s.cancelledIndex = [CancelledEntry('517.4', 2005, 'Old calculus', ['517.3'])];
+    await t.pumpWidget(app(s, const Scaffold(body: UdcBuilder(initial: '517(460'))));
+    await t.pump();
+    expect(messageLines(t).map((l) => l.$1), [Icons.error_outline]);
+    expect(messageLines(t).single.$2, contains('never closed'));
+    await t.pumpWidget(app(s, const Scaffold(body: UdcBuilder(key: ValueKey(2), initial: '517.4'))));
+    await t.pump();
+    expect(messageLines(t), [(Icons.warning_amber, '517.4: cancelled in UDC (2005); use 517.3')]);
+    expect(find.text('Old calculus'), findsOneWidget); // its old meaning, struck through
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('item form: the UDC field warns without blocking; the card marks the part', (t) async {
+    await setSize(t, const Size(1366, 900));
+    final s = await makeState();
+    s.udc = builderTree();
+    await t.pumpWidget(app(s, Scaffold(body: ItemFormDialog(item: sampleItem(1)))));
+    await t.pump();
+    final field = find.widgetWithText(TextField, 'UDC notation');
+    await t.ensureVisible(field);
+    await t.enterText(field, '517.99 ; 517.2');
+    await t.pump();
+    expect(messageLines(t), [(Icons.warning_amber, '517.99: not in the UDC tables; meaning of the nearest class: 517.9 Calculus of variations')]);
+    await t.enterText(field, '517(');
+    await t.pump();
+    expect(messageLines(t), isEmpty); // the syntax error is the field's own (red, in the box)
+    await t.pumpWidget(app(s, const Scaffold(body: SingleChildScrollView(child: UdcBreakdown('517.99')))));
+    await t.pump();
+    expect(find.byIcon(Icons.warning_amber), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 
   test('UDC syntax: the cases shared with the server (shared/contracts/udc_syntax_cases.json)', () {

@@ -168,6 +168,19 @@ const es = <String, String>{
   'general characteristics': 'características generales',
   'form': 'forma',
   'ethnic grouping, nationality': 'grupo étnico, nacionalidad',
+  'name (A/Z)': 'nombre (A/Z)',
+  'non-UDC notation': 'notación ajena a la CDU',
+  '{a} to {b}': 'de {a} a {b}',
+  'Range: {r}': 'Rango: {r}',
+  '{t}: not valid UDC notation (a point goes after every three digits: 517.2, 821.134.2)':
+      '{t}: notación CDU no válida (el punto va cada tres cifras: 517.2, 821.134.2)',
+  '{t}: the end of a range needs its start before "/" (517.2/.3)':
+      '{t}: el final de un rango necesita su inicio antes de "/" (517.2/.3)',
+  '{t}: not in the UDC tables': '{t}: no está en las tablas de la CDU',
+  '{t}: not in the UDC tables; meaning of the nearest class: {c}':
+      '{t}: no está en las tablas de la CDU; significado de la clase más cercana: {c}',
+  '{t}: cancelled in UDC ({y}), with no replacement': '{t}: cancelada en la CDU ({y}), sin reemplazo',
+  '{t}: cancelled in UDC ({y}); use {r}': '{t}: cancelada en la CDU ({y}); usa {r}',
   'place': 'lugar',
   'main number': 'número principal',
 
