@@ -580,22 +580,93 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('search panel folds to its title and opens again', (t) async {
+  for (final lang in ['en', 'es']) {
+    for (final size in [const Size(1366, 768), const Size(390, 844)]) {
+      testWidgets('search panel folds smoothly and opens with the same button, $lang ${size.width.toInt()}',
+          (t) async {
+        setUiLang(lang);
+        addTearDown(() => setUiLang('en'));
+        await setSize(t, size);
+        final s = await makeState();
+        await t.pumpWidget(app(s, const HomeScreen()));
+        await t.pump();
+        final collapse = find.byTooltip(tr('Collapse the search panel'));
+        final expand = find.byTooltip(tr('Expand the search panel'));
+        final clear = find.byTooltip(tr('Clear the search boxes'));
+        final help = find.byTooltip(tr('How to search'));
+        double bodyHeight() => t.getSize(find.byType(SearchPanel)).height;
+        expect(find.byType(SearchBox), findsNWidgets(2));
+        expect(clear, findsOneWidget);
+        expect(help, findsOneWidget);
+        final open = bodyHeight();
+
+        await t.tap(collapse);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 100)); // half way: still there, shorter
+        expect(find.byType(SearchBox), findsNWidgets(2));
+        expect(bodyHeight(), lessThan(open));
+        expect(bodyHeight(), greaterThan(30));
+        await t.pumpAndSettle();
+        expect(find.byType(SearchBox), findsNothing); // only the header
+        expect(clear, findsNothing);
+        expect(help, findsNothing);
+        expect(collapse, findsNothing);
+        expect(expand, findsOneWidget); // the same button, the other icon
+        expect(find.byIcon(Icons.unfold_more), findsOneWidget);
+        expect(bodyHeight(), 30);
+        expect(s.prefs.getBool('search_collapsed'), isTrue); // remembered
+
+        await t.tap(find.text(tr('Search panel').toUpperCase())); // the title does nothing now
+        await t.pumpAndSettle();
+        expect(find.byType(SearchBox), findsNothing);
+
+        await t.tap(expand);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 100));
+        expect(find.byType(SearchBox), findsNWidgets(2));
+        expect(bodyHeight(), lessThan(open));
+        await t.pumpAndSettle();
+        expect(bodyHeight(), open);
+        expect(clear, findsOneWidget);
+        expect(help, findsOneWidget);
+        expect(collapse, findsOneWidget);
+        expect(s.prefs.getBool('search_collapsed'), isFalse);
+        expect(t.takeException(), isNull);
+      });
+    }
+  }
+
+  testWidgets('search panel: "reduce motion" folds at once', (t) async {
     await setSize(t, const Size(1366, 768));
     final s = await makeState();
-    await t.pumpWidget(app(s, const HomeScreen()));
+    await t.pumpWidget(ChangeNotifierProvider.value(
+      value: s,
+      child: MaterialApp(
+        theme: buildTheme(Brightness.light),
+        builder: (context, child) =>
+            MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: true), child: child!),
+        home: const HomeScreen(),
+      ),
+    ));
     await t.pump();
-    expect(find.byType(SearchBox), findsNWidgets(2));
     await t.tap(find.byTooltip('Collapse the search panel'));
     await t.pump();
-    expect(find.byType(SearchBox), findsNothing); // only the title
-    expect(find.byTooltip('Collapse the search panel'), findsNothing); // the button goes with the panel
-    expect(s.prefs.getBool('search_collapsed'), isTrue); // remembered
-    await t.tap(find.text('SEARCH PANEL'));
+    expect(find.byType(SearchBox), findsNothing);
+    expect(find.byTooltip('Clear the search boxes'), findsNothing);
+    await t.tap(find.byTooltip('Expand the search panel'));
     await t.pump();
     expect(find.byType(SearchBox), findsNWidgets(2));
-    expect(find.byTooltip('Collapse the search panel'), findsOneWidget);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('search panel starts folded when it was left folded', (t) async {
+    await setSize(t, const Size(1366, 768));
+    final s = await makeState();
+    s.searchCollapsed = true;
+    await t.pumpWidget(app(s, const HomeScreen()));
+    await t.pump();
+    expect(find.byType(SearchBox), findsNothing);
+    expect(find.byTooltip('Expand the search panel'), findsOneWidget);
   });
 
   Future<bool> keyboardBackAfterResults(WidgetTester t, List<NavigatorObserver> observers) async {

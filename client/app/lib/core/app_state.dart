@@ -44,7 +44,7 @@ class AppState extends ChangeNotifier {
   /// null = the width of the search panel itself (SearchPanel.naturalWidth). Double-click the divider to go back.
   double? treeWidth;
 
-  /// The search panel folded down to its title (the button next to (?); tap the title to open it again).
+  /// The search panel folded down to its title (the fold / unfold button next to (?)).
   bool searchCollapsed = false;
 
   // server data

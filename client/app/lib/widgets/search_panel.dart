@@ -23,7 +23,8 @@ import 'udc_help.dart';
 /// When the pane is wide enough ([naturalWidth]) the UDC group and the text group go side by side. Both boxes search
 /// freely by default (see server/search.py and the help); "Search" with everything empty = the whole library.
 /// [onSearched] runs after a search is started (the phone uses it to slide to the results).
-/// (fold) folds the panel down to its title (AppState.searchCollapsed, remembered); tapping the title opens it.
+/// (fold) is a toggle: it folds the panel down to its title and opens it again (AppState.searchCollapsed,
+/// remembered). The body slides closed and open, and (clear) (?) slide away to the right (see _Fold).
 ///
 /// Phone (screen narrower than kWideLayout): everything stacked and as wide as the screen, with the name of
 /// each box on its border (Material calls it an "outlined text field" with a floating label), and "Search"
@@ -85,31 +86,51 @@ class SearchPanel extends StatelessWidget {
       if (n != null) s.udcController.text = n;
     }
 
-    // Folded: only the title; tapping it opens the panel again (and brings back the fold button).
-    if (s.searchCollapsed) {
-      return PaneHeader(
-        icon: Icons.search,
-        title: tr('Search panel'),
-        tooltip: tr('Expand the search panel'),
-        onTap: () => s.setSearchCollapsed(false),
-      );
-    }
     final faint = cs.onSurfaceVariant.withValues(alpha: 0.6);
-    final header = PaneHeader(icon: Icons.search, title: tr('Search panel'), actions: [
-      SmallIconButton(icon: Icons.restart_alt, tooltip: tr('Clear the search boxes'), onPressed: s.resetSearch),
-      SmallIconButton(
-        icon: Icons.help_outline,
-        tooltip: tr('How to search'),
-        onPressed: () => showUdcHelp(context, searchFirst: true),
-      ),
-      // the same button as "Collapse all" of the UDC tree
-      SmallIconButton(
-        icon: Icons.unfold_less,
-        tooltip: tr('Collapse the search panel'),
-        color: faint,
-        onPressed: () => s.setSearchCollapsed(true),
-      ),
-    ]);
+    final folded = s.searchCollapsed;
+    // The header stays in both states. Clear and Help slide to the right and fade out while the panel folds
+    // (they come back the same way); the fold button stays in its place and switches its icon.
+    Widget header(Animation<double> open) => PaneHeader(icon: Icons.search, title: tr('Search panel'), actions: [
+          if (!(folded && open.isDismissed))
+            IgnorePointer(
+              ignoring: folded,
+              child: FadeTransition(
+                opacity: open,
+                child: SlideTransition(
+                  position: Tween(begin: const Offset(0.5, 0), end: Offset.zero).animate(open),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    SmallIconButton(
+                        icon: Icons.restart_alt, tooltip: tr('Clear the search boxes'), onPressed: s.resetSearch),
+                    SmallIconButton(
+                      icon: Icons.help_outline,
+                      tooltip: tr('How to search'),
+                      onPressed: () => showUdcHelp(context, searchFirst: true),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+          // the same icons as "Collapse all" of the UDC tree
+          SmallIconButton(
+            icon: folded ? Icons.unfold_more : Icons.unfold_less,
+            tooltip: folded ? tr('Expand the search panel') : tr('Collapse the search panel'),
+            color: faint,
+            onPressed: () => s.setSearchCollapsed(!folded),
+          ),
+        ]);
+    // header + body; the body slides closed / open under the header (nothing is built once it is closed)
+    Widget panel(Widget body) => _Fold(
+          open: !folded,
+          builder: (context, open) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              header(open),
+              if (!(folded && open.isDismissed))
+                ClipRect(child: SizeTransition(sizeFactor: open, alignment: Alignment.topCenter, child: body)),
+            ],
+          ),
+        );
     final extras = <Widget>[
       if (s.searchError != null)
         Padding(
@@ -133,9 +154,7 @@ class SearchPanel extends StatelessWidget {
     // ---------------------------------------------------------------- phone: stacked, full width
     if (MediaQuery.sizeOf(context).width < kWideLayout) {
       const h = kPhoneSearchBoxHeight; // only the boxes of this panel
-      return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        header,
-        Padding(
+      return panel(Padding(
           padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
@@ -179,8 +198,7 @@ class SearchPanel extends StatelessWidget {
             ),
             ...extras,
           ]),
-        ),
-      ]);
+        ));
     }
 
     Widget label(String t, double w) => SizedBox(
@@ -252,9 +270,7 @@ class SearchPanel extends StatelessWidget {
           Row(children: [label(tr('Field'), lw), box(const _FieldPicker())]),
         ]);
 
-    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      header,
-      Padding(
+    return panel(Padding(
         padding: const EdgeInsets.symmetric(horizontal: margin, vertical: 10),
         child: LayoutBuilder(builder: (context, c) {
           // "Text" next to the tree button when it fits (the margins are already outside c.maxWidth)
@@ -275,9 +291,58 @@ class SearchPanel extends StatelessWidget {
             for (final e in extras) Padding(padding: EdgeInsets.only(left: m.stackLabel), child: e),
           ]);
         }),
-      ),
-    ]);
+      ));
   }
+}
+
+/// Drives the fold of the search panel: [builder] gets an animation that goes to 1 when [open] and to 0 when
+/// folded, with the timing of the side panel (home.dart, openResultsPage). With "reduce motion" it jumps.
+class _Fold extends StatefulWidget {
+  final bool open;
+  final Widget Function(BuildContext context, Animation<double> open) builder;
+  const _Fold({required this.open, required this.builder});
+
+  @override
+  State<_Fold> createState() => _FoldState();
+}
+
+class _FoldState extends State<_Fold> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 260),
+    reverseDuration: const Duration(milliseconds: 220),
+    value: widget.open ? 1 : 0,
+  );
+  late final _curve = CurvedAnimation(parent: _c, curve: Curves.easeOutCubic);
+
+  // rebuilt only when the animation starts or ends (the closed body is left out); the frames in between are drawn
+  // by the transitions alone
+  @override
+  void initState() {
+    super.initState();
+    _c.addStatusListener((_) => setState(() {}));
+  }
+
+  @override
+  void didUpdateWidget(_Fold old) {
+    super.didUpdateWidget(old);
+    if (old.open == widget.open) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _c.value = widget.open ? 1 : 0;
+    } else {
+      widget.open ? _c.forward() : _c.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _curve);
 }
 
 /// A search box drawn by the app (same frame as "Field"): a borderless text field centred inside a rounded
