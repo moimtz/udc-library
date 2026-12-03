@@ -6,7 +6,6 @@ goes from a fresh installation to everyday use.
 - The project overview is in the root [README](../README.md).
 - How it works inside: [design.md](design.md).
 - To change the code: [development.md](development.md).
-- To move an installation made before 1.0.0 (old folder layout): [upgrade-old-layout.md](upgrade-old-layout.md).
 
 ## 0. What gets installed
 

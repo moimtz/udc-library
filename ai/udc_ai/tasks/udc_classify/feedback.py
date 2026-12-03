@@ -35,7 +35,6 @@ class Feedback:
         self.db.execute("INSERT OR REPLACE INTO docs VALUES(?,?,?,?,?,?,?,?)",
                         (sha1, str(path), title or "", np.asarray(emb, dtype=np.float32).tobytes(), notation,
                          json.dumps(main_codes), json.dumps(aux), ts))
-        self.db.execute("DELETE FROM events WHERE sha1=?", (sha1,))
         self.db.execute("DELETE FROM events WHERE sha1=?", (sha1,))   # revisar de nuevo reemplaza, no duplica
         self.db.execute("INSERT INTO events(sha1,candidates,suggested,chosen_rank,ts) VALUES(?,?,?,?,?)",
                         (sha1, json.dumps(candidates), json.dumps(suggested), rank, ts))
@@ -72,17 +71,26 @@ class Feedback:
         if n < config.RERANKER_MIN_EVENTS:
             return {"trained": False, "razon": f"{n} confirmaciones (mínimo {config.RERANKER_MIN_EVENTS})"}
         X, y = self.training_set()
-        if y.sum() < 5 or y.sum() == len(y):
+        model = fit_reranker(X, y)
+        if model is None:
             return {"trained": False, "razon": "pocos positivos utilizables"}
-        from sklearn.linear_model import LogisticRegression
-        from sklearn.pipeline import make_pipeline
-        from sklearn.preprocessing import StandardScaler
-        model = make_pipeline(StandardScaler(), LogisticRegression(class_weight="balanced", max_iter=1000))
-        model.fit(X, y)
         with open(config.RERANKER_PATH, "wb") as fh:
             pickle.dump({"model": model, "features": FEATURES}, fh)
         coefs = dict(zip(FEATURES, np.round(model[-1].coef_[0], 3).tolist()))
         return {"trained": True, "ejemplos": int(len(y)), "positivos": int(y.sum()), "coeficientes": coefs}
+
+
+def fit_reranker(X: np.ndarray, y: np.ndarray):
+    """Logistic regression over the candidate features (standardised; classes balanced: one right candidate
+    per ~30 wrong ones). None when there are too few positives to learn from."""
+    if len(y) == 0 or y.sum() < 5 or y.sum() == len(y):
+        return None
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+    model = make_pipeline(StandardScaler(), LogisticRegression(class_weight="balanced", max_iter=1000))
+    model.fit(X, y)
+    return model
 
 
 class Reranker:

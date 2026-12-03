@@ -14,9 +14,9 @@ import numpy as np
 import config
 from udc_ai.tasks.udc_classify.classify import Classifier
 from udc_ai.tasks.udc_classify.embed import Embedder, UDCIndex
-from udc_ai.evaluation.evaluate import evaluate, load_gold
 from udc_ai.tasks.udc_classify.feedback import Feedback, Reranker
 from udc_ai.documents.metadata import build_record, build_views
+from udc_ai.documents.pdfio import file_sha1
 from udc_ai.tasks.udc_classify.notation import validate
 from udc_ai.tasks.udc_classify.tree import Tree
 
@@ -113,6 +113,40 @@ def _apply_enrichment(rec: dict) -> dict | None:
     return e
 
 
+def _wikidata(rec: dict, ctx: dict, views: dict, clf) -> dict | None:
+    """Work and people of the document in Wikidata (udc_ai/tasks/metadata/wikidata.py). The work is looked up
+    by title for every document; people by name only as WIKIDATA_PEOPLE_BY_NAME says (see config.py: namesakes)."""
+    from udc_ai.tasks.metadata import wikidata
+    f = rec["fields"]
+    m = re.match(r"\d{4}", str(f.get("date", {}).get("value", "")))
+    year = int(m.group(0)) if m else None
+    creators = f.get("creators", {}).get("value") or []
+    mode, score = config.WIKIDATA_PEOPLE_BY_NAME, bool(ctx.get("score"))
+    if score and not creators:
+        # IMSLP-style titles "Ponce-Klages, Estrellita": the names before the comma
+        head = ctx["title"].split(",")[0] if "," in ctx["title"] else ""
+        creators = [{"name": n} for n in re.split(r"[-–/&]", head) if len(n.strip()) > 3]
+
+    def choose(cands):
+        if mode == "scores":
+            return next((p for p in cands if any(o in config.MUSIC_OCCUPATIONS for o in p["occupations"])), None)
+        doc_text = " ".join(x for x in (views.get("front", ""), views.get("toc", "")[:1000]) if x)
+        if not doc_text or clf is None or getattr(clf, "embedder", None) is None:
+            return None
+        E = clf.embedder.encode([doc_text] + [wikidata.person_text(p) for p in cands], role="passage")
+        sims = E[1:] @ E[0]
+        best = int(np.argmax(sims))
+        return cands[best] if sims[best] >= config.WIKIDATA_PERSON_MIN_SIM else None
+
+    by_name = mode == "all" or (mode == "scores" and score)
+    try:
+        return wikidata.lookup(creators if by_name else [], [ctx["title"], ctx["filename"]], year,
+                               rec.get("doc_language") or ctx["lang"][0], choose)
+    except Exception as e:  # noqa: BLE001  (never stops the analysis)
+        rec.setdefault("warnings", []).append(f"Wikidata: {e}")
+        return None
+
+
 def process(path, clf, args, pdf=None):
     """pdf: ya leído con read_pdf (el servicio lo lee antes para decidir si hace OCR)."""
     from udc_ai.documents.pdfio import read_pdf
@@ -146,11 +180,26 @@ def process(path, clf, args, pdf=None):
         ctx["score"] = {**rec["score"], "per_system": pdf.staff.per_system if pdf.staff else 0,
                         "text": " ".join([ctx["filename"], pdf.meta.get("title", ""), ctx["title"],
                                           "\n".join(pdf.head_text[:3])])[:4000]}
+    wd = None
+    if config.WIKIDATA_ENABLED and config.ENRICH_ONLINE and not getattr(args, "offline", False):
+        wd = _wikidata(rec, ctx, views, clf)
+        if wd:
+            ctx["people"] = wd["people"]
+            if wd["view"]:
+                views["authors"] = wd["view"]
+            if ctx.get("score") and wd.get("work"):
+                # the work's kind and genre ("waltz", "opera buffa") feed the music rules
+                w = wd["work"]
+                ctx["score"]["text"] += " " + " ".join([w["label"]] + w["kinds"] + w["genres"])
+            if wd.get("work") and wd["work"].get("language"):
+                ctx["work_language"] = wd["work"]["language"][0]
     if pdf.scanned and not pdf.ocr_used:
         # sin texto real, el resto de vistas es ruido: clasificar solo por el título (si lo hay)
         views = {"front": ctx["title"]} if ctx["title"] else {}
         ctx["title_only"] = True
     cls = clf.suggest(views, ctx, sha=pdf.sha1)
+    if wd:
+        cls["wikidata"] = {"work": wd["work"], "people": wd["people"]}
     out = {"file": str(path), "sha1": pdf.sha1, "pages": pdf.n_pages, "scanned": pdf.scanned, "ocr": pdf.ocr_used,
            "ocr_langs": pdf.ocr_langs, "pages_used": [i + 1 for i in pdf.pages_used],
            "blank_skipped": pdf.blank_skipped, **rec, "classification": cls, "warnings": pdf.warnings}
@@ -162,8 +211,10 @@ def process(path, clf, args, pdf=None):
 
 def cmd_run(a):
     tree, emb, idx = _load(a.model)
-    fb = Feedback()
-    clf = Classifier(tree, idx, emb, feedback=fb, reranker=Reranker.load())
+    # --no-learning: neither kNN nor reranker, so the stored candidates depend on nothing learnt (the clean
+    # baseline the cross-validation of `evaluate` needs)
+    fb = None if a.no_learning else Feedback()
+    clf = Classifier(tree, idx, emb, feedback=fb, reranker=None if a.no_learning else Reranker.load())
     out_p = Path(a.out)
     done = {}
     if a.resume and out_p.exists():
@@ -179,6 +230,9 @@ def cmd_run(a):
     files = files[: a.limit or None]
     for i, p in enumerate(files, 1):
         t0 = time.time()
+        if done and file_sha1(p) in done:   # --resume: already in the output, do not read it again
+            print(f"[{i}/{len(files)}] {p.name}  (already done)")
+            continue
         try:
             r = process(p, clf, a)
         except Exception as e:  # noqa: BLE001
@@ -216,93 +270,32 @@ def _show(r):
             print(f"      ⇨ see also: {x['code']}  {x['label']}" + (f"  (sim {x['sim']:.2f})" if x["sim"] is not None else ""))
 
 
-def cmd_review(a):
-    tree = Tree.load(config.UDC_RDF, config.LABEL_LANGS)
-    results = json.loads(Path(a.results).read_text(encoding="utf-8"))
-    fb = Feedback()
-    gold_p = Path(a.gold)
-    gold_exists = gold_p.exists()
-    seen = {r["file"] for r in csv.DictReader(open(gold_p, encoding="utf-8-sig"))} if gold_exists else set()
-    # Respuestas preparadas (columnas file, udc): en modo ciego se usan sin preguntar.
-    answers = {}
-    ans_p = Path(a.answers) if a.answers else None
-    if a.blind and ans_p and ans_p.exists():
-        with open(ans_p, encoding="utf-8-sig") as fh:
-            answers = {Path(x["file"]).name: x["udc"].strip() for x in csv.DictReader(fh) if x.get("udc", "").strip()}
-        print(f"Respuestas de {ans_p}: {len(answers)}")
+def cmd_learn(a):
+    """Learning examples from the reference: each document of results.json whose reference row is in one of the
+    states (by default only 'verificado') becomes a confirmation in feedback.db, as if a person had saved it
+    in the app; then the reranker is retrained. Re-running replaces, never duplicates."""
+    from udc_ai.evaluation import protocol as P
+    from udc_ai.evaluation import reference as R
     from udc_ai.tasks.udc_classify.notation import components
-    auto = 0
-    for r in results:
-        if r["file"] in seen:
+    states = [x.strip() for x in a.states.split(",")] if a.states else list(config.LEARN_STATES)
+    truth = P.truth_from_reference(R.load(Path(a.ref) if a.ref else R.REF_XLSX)["libros"], states)
+    fb = Feedback()
+    n = 0
+    for r in P.load_results(a.results):
+        t = truth.get(r.get("sha1"))
+        cl = r.get("classification", {})
+        if not t or not cl.get("_doc_embedding"):
             continue
-        mine = None
-        if a.blind:
-            print("\n" + "=" * 78 + f"\n{Path(r['file']).name}  — {r['fields'].get('title', {}).get('value', '')}")
-            mine = answers.get(Path(r["file"]).name)
-            if mine:
-                print(f"Tu UDC (de {ans_p.name}): {mine}")
-            else:
-                mine = input("Tu UDC SIN ver sugerencias (enter = omitir): ").strip()
-            if not mine:
-                continue
-        if mine:
-            bad = [m for lv, m in validate(mine, tree) if lv == "error"]
-            if bad:
-                print("  Tu UDC no es válida:", "; ".join(bad), "→ se omite este documento")
-                continue
-        sug = r["classification"]["suggestions"]
-        if mine and Path(r["file"]).name in answers:
-            ans = ""                                     # respuesta preparada: se guarda sin preguntar
-            top = sug[0]["udc"] if sug else "—"
-            print(f"  sistema: {top}")
-            auto += 1
-        else:
-            _show(r)
-            prompt = ("\nEnter = guardar TU UDC · 1/2/3 = aceptar sugerencia · e = escribir otra · s = saltar · "
-                      "q = salir > " if mine else "\n1/2/3 = aceptar · e = escribir otra · s = saltar · q = salir > ")
-            ans = input(prompt).strip().lower()
-        if ans == "q":
-            break
-        if ans == "" and mine:
-            # lo aprendido es TU notación (no una sugerencia que quizá estaba mal)
-            same = [i for i, s in enumerate(sug, 1) if re.sub(r"\s", "", s["udc"]) == re.sub(r"\s", "", mine)]
-            final, rank = mine, (same[0] if same else 0)
-        elif ans == "s" or not ans:
-            continue
-        elif ans in ("1", "2", "3") and int(ans) <= len(sug):
-            final, rank = sug[int(ans) - 1]["udc"], int(ans)
-        elif ans == "e":
-            final, rank = input("UDC: ").strip(), 0
-            bad = [m for lv, m in validate(final, tree) if lv == "error"]
-            if bad:
-                print("  No válida:", "; ".join(bad))
-                continue
-        else:
-            continue
-        gold_final = mine or final
-        cl = r["classification"]
-        emb = np.frombuffer(base64.b64decode(cl["_doc_embedding"]), dtype=np.float32)
-        comp = components(final)
-        fb.add(r["sha1"], r["file"], r["fields"].get("title", {}).get("value", ""), emb, final,
+        sugg = [s["udc"] for s in cl.get("suggestions", [])]
+        same = [i for i, u in enumerate(sugg, 1) if re.sub(r"\s", "", u) == re.sub(r"\s", "", t["udc"])]
+        comp = components(t["udc"])
+        fb.add(r["sha1"], r["file"], t.get("title") or r["fields"].get("title", {}).get("value", ""),
+               np.frombuffer(base64.b64decode(cl["_doc_embedding"]), dtype=np.float32), t["udc"],
                comp.get("main", []), {k: comp.get(k, []) for k in ("lang", "form", "place", "time")},
-               cl["_candidates"], [s["udc"] for s in sug], rank)
-        new = not gold_p.exists()
-        with open(gold_p, "a", encoding="utf-8-sig", newline="") as fh:
-            w = csv.writer(fh)
-            if new:
-                # title/date/language/item_type = VERDAD, vacías: llénalas tú si quieres métricas de metadatos
-                # (evaluate ignora las vacías). Las *_detectado son lo que extrajo el sistema, como referencia.
-                w.writerow(["file", "udc", "title", "date", "language", "item_type",
-                            "title_detectado", "date_detectado", "language_detectado", "item_type_detectado"])
-            f = r["fields"]
-            w.writerow([r["file"], gold_final, "", "", "", "",
-                        f.get("title", {}).get("value", ""), f.get("date", {}).get("value", ""),
-                        r["doc_language"], r["item_type"]["value"]])
-        print(f"  ✔ guardado ({fb.count()} confirmaciones)")
-    if auto:
-        print(f"\n{auto} documentos guardados desde {ans_p.name}")
-    info = fb.train_reranker()
-    print("Reranker:", json.dumps(info, ensure_ascii=False))
+               cl.get("_candidates", []), sugg, same[0] if same else 0)
+        n += 1
+    print(f"{n} examples from the reference (states: {', '.join(states)}); feedback.db has {fb.count()}.")
+    print("Reranker:", json.dumps(fb.train_reranker(), ensure_ascii=False))
 
 
 def cmd_train(a):
@@ -315,11 +308,35 @@ def cmd_serve(a):
 
 
 def cmd_evaluate(a):
+    """Cross-validated metrics against the reference table (udc_ai/evaluation/protocol.py)."""
+    from udc_ai.evaluation import protocol as P
+    from udc_ai.evaluation import reference as R
     tree = Tree.load(config.UDC_RDF, config.LABEL_LANGS)
-    res = json.loads(Path(a.results).read_text(encoding="utf-8"))
-    m = evaluate(res, load_gold(a.gold), tree)
-    print(json.dumps(m, ensure_ascii=False, indent=2))
-    Path(a.out).write_text(json.dumps(m, ensure_ascii=False, indent=2), encoding="utf-8")
+    libros = R.load(Path(a.ref) if a.ref else R.REF_XLSX)["libros"]
+    truth = P.truth_from_reference(libros, ["verificado"] if a.only_verified else None)
+    learn = P.truth_from_reference(libros, [x.strip() for x in a.learn_states.split(",")]) if a.learn_states \
+        else None
+    if a.versus:
+        # two runs as they came out (e.g. the test fold without and with learning), paired on the same documents
+        names = (Path(a.results[-1]).stem, Path(a.versus).stem)
+        out = P.versus(P.load_results(a.results), P.load_results([a.versus]), truth, tree, a.fold, a.folds, names)
+        for row in P.table(out, modes=list(names)):
+            print(f"{row[0]:<32}" + "".join(f"{x:>14}" for x in row[1:]))
+        d = out["documents"]
+        print(f"\n{d['evaluated']} documents in both runs" + (f" (fold {a.fold})" if a.fold is not None else "") +
+              "; only in one: " + ", ".join(f"{k[8:]} {v}" for k, v in d.items() if k.startswith("only_in_")))
+    else:
+        out = P.crossval(P.load_results(a.results), truth, tree, a.folds, a.fold, learn)
+        for row in P.table(out):
+            print(f"{row[0]:<32}" + "".join(f"{x:>12}" for x in row[1:]))
+        print(f"\n{out['documents']['evaluated']} documents evaluated, {out['documents']['learnable']} learnable; "
+              f"{out['folds']} folds" + (f", fold {a.fold} only" if a.fold is not None else " (cross-validation)"))
+    print()
+    for row in P.ci_table(out["ci"]):
+        print(f"{row[0]:<32}" + "".join(f"{x:>26}" for x in row[1:]))
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(a.out).write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+    print("->", a.out)
 
 
 def cmd_reference(a):
@@ -334,6 +351,12 @@ def cmd_reference(a):
             ref.predictions(Path(a.paths[0]), a.version, path)
         elif a.action == "evaluate":
             ref.evaluate_ref(Tree.load(config.UDC_RDF, config.LABEL_LANGS), a.solo_verificados, path)
+        elif a.action == "audit":
+            ref.audit(Tree.load(config.UDC_RDF, config.LABEL_LANGS), a.paths, path)
+        elif a.action == "verify":
+            ref.verify(Tree.load(config.UDC_RDF, config.LABEL_LANGS), a.fold, a.by or "", path, a.order)
+        elif a.action == "split":
+            ref.split(a.fold, path)
         else:
             data = ref.load(path)
             ref.export_csv(data, path.with_suffix(".csv"))
@@ -407,17 +430,15 @@ def main():
     s.add_argument("--limit", type=int); s.add_argument("--resume", action="store_true")
     s.add_argument("--ocr", action="store_true"); s.add_argument("--ner", action="store_true")
     s.add_argument("--verify", action="store_true"); s.add_argument("--llm", action="store_true")
+    s.add_argument("--no-learning", action="store_true",
+                   help="without kNN and reranker: a clean baseline for `evaluate` (see evaluation/protocol.py)")
     s.add_argument("--offline", action="store_true",
                    help="no consultar catálogos por ISBN/DOI/arXiv (por defecto sí; ver config.ENRICH_ONLINE)")
     s.add_argument("--model"); s.set_defaults(f=cmd_run)
-    s = sp.add_parser("review", help="revisión interactiva: confirma/corrige y alimenta el aprendizaje")
-    s.add_argument("results", nargs="?", default=str(config.OUTPUT_DIR / "results.json"))
-    s.add_argument("--gold", default=str(config.OUTPUT_DIR / "gold.csv"))
-    s.add_argument("--blind", action="store_true", help="primero tu UDC a ciegas (para un gold sin sesgo)")
-    s.add_argument("--answers", default=str(config.GOLD_ANSWERS),
-                   help="CSV (file, udc) con tus UDC ya decididas: con --blind se usan sin preguntar; "
-                        "'' para desactivar")
-    s.set_defaults(f=cmd_review)
+    s = sp.add_parser("learn", help="learning examples (feedback.db) from the reference's verified rows")
+    s.add_argument("results", nargs="*", default=[str(config.OUTPUT_DIR / "results.json")])
+    s.add_argument("--states", help=f"reference states that count (default: {','.join(config.LEARN_STATES)})")
+    s.add_argument("--ref", default=None); s.set_defaults(f=cmd_learn)
     s = sp.add_parser("train", help="reentrena el reranker con las confirmaciones"); s.set_defaults(f=cmd_train)
     s = sp.add_parser("serve", help="servicio de IA para el servidor de la biblioteca (ver service/server.py)")
     s.add_argument("--host", default=config.SERVICE_HOST); s.add_argument("--port", type=int, default=config.SERVICE_PORT)
@@ -425,13 +446,23 @@ def main():
     s.add_argument("--idle", type=float, default=config.SERVICE_IDLE_MINUTES,
                    help="minutos sin uso para liberar el modelo (0 = cargarlo al arrancar y no liberarlo)")
     s.set_defaults(f=cmd_serve)
-    s = sp.add_parser("evaluate", help="métricas contra gold.csv")
-    s.add_argument("results", nargs="?", default=str(config.OUTPUT_DIR / "results.json"))
-    s.add_argument("--gold", default=str(config.OUTPUT_DIR / "gold.csv"))
+    s = sp.add_parser("evaluate", help="cross-validated metrics against the reference table")
+    s.add_argument("results", nargs="*", default=[str(config.OUTPUT_DIR / "results.json")],
+                   help="one or more results.json (a document in several: the last one wins)")
+    s.add_argument("--folds", type=int, default=config.EVAL_FOLDS)
+    s.add_argument("--fold", type=int, default=None, help="evaluate only this fold (train/test split)")
+    s.add_argument("--only-verified", action="store_true", help="truth = only rows verified by a person")
+    s.add_argument("--learn-states", help="reference states the folds may learn from (default: the evaluated ones)")
+    s.add_argument("--versus", help="another results.json: compare the two runs as they came out (paired intervals)")
+    s.add_argument("--ref", default=None)
     s.add_argument("--out", default=str(config.OUTPUT_DIR / "metrics.json")); s.set_defaults(f=cmd_evaluate)
-    s = sp.add_parser("reference", help="libro de referencia books/gold/referencia.xlsx (ver reference.py)")
-    s.add_argument("action", choices=["add", "predictions", "evaluate", "export"])
-    s.add_argument("paths", nargs="*", help="add: carpetas o PDF; predictions: results.json")
+    s = sp.add_parser("reference", help="reference table reference/referencia.xlsx (see reference.py)")
+    s.add_argument("action", choices=["add", "predictions", "evaluate", "export", "audit", "verify", "split"])
+    s.add_argument("paths", nargs="*", help="add: folders or PDFs; predictions: results.json; audit: results.json")
+    s.add_argument("--fold", type=int, default=None,
+                   help="verify: only this fold (e.g. the test fold, 0); split: the test fold (default 0)")
+    s.add_argument("--order", choices=["fold", "audit"], default="fold", help="verify: by name or by audit priority")
+    s.add_argument("--by", help="verify: who verifies (default: the Windows user name)")
     s.add_argument("--as", dest="version", help="predictions: nombre de la versión (p. ej. v0.1.0)")
     s.add_argument("--solo-verificados", action="store_true", help="evaluate: solo filas con estado 'verificado'")
     s.add_argument("--ref", default=None, help="otro archivo de referencia (.xlsx)")

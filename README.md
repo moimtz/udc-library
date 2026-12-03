@@ -113,8 +113,6 @@ Duplicates are detected by file hash, DOI, ISBN and similar title/author/year. F
     ├── guide.md                 install from scratch and use, step by step
     ├── design.md                how it works inside: decisions and data model
     ├── development.md           changing the code: where things go, tests, releases
-    ├── upgrade-old-layout.md    moving an installation from the old folder layout to 1.0.0
-    ├── TODO.md                  what is pending
     ├── changes/                 what changed in each version
     └── reference/               Zotero types and fields
 ```
@@ -265,10 +263,10 @@ Classification uses beam search plus neighbours, not a greedy descent, so an ear
 | Server | In daily use on a shared Windows PC. Zotero schema, UDC-aware search, bulk import, Analyze. 46 pytest tests. |
 | UDC tree | 71,867 classes with notes and 12,309 cancellations from UDC Online; labels in every language the RDF has. |
 | App | Windows and Android, English and Spanish, laptop and phone layouts. 40 widget tests drawn at both sizes in both languages. |
-| AI service | `udc_classify` task: run on 175 real PDFs and compared with a reference table (`ai/books/gold/referencia.csv`). 45 unittest tests. CPU / auto / GPU modes tested with a simulated card only. |
+| AI service | `udc_classify` task: run on 175 real PDFs and compared with a reference table (`ai/reference/referencia.csv`). 69 unittest tests. CPU / auto / GPU modes tested with a simulated card only. |
 | Shared | UDC syntax and notation in one Python package; the syntax cases are one JSON file read by the Python and the Dart tests. |
 
-Pending work is listed in [docs/TODO.md](docs/TODO.md); the release notes are in [docs/changes/](docs/changes/).
+The release notes are in [docs/changes/](docs/changes/).
 
 ## Roadmap
 

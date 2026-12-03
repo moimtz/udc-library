@@ -1,11 +1,13 @@
 # --- Copyrighted books: never upload ---
-# (the folder's files are ignored, except the blind-review answers and the reference table in text)
 ai/books/**
 !ai/books/**/
-!ai/books/gold/udc_gold.csv
-!ai/books/gold/referencia.csv
 *.pdf
 desktop.ini
+# reference table: the CSV goes to git, the Excel working copy does not
+ai/reference/*.xlsx
+
+# --- Local to-do notes, one per part (client/, server/, ai/) ---
+TODO.md
 
 # --- AI service: regenerable or local-only data ---
 # embedding index (~300 MB; rebuilt by `python -m udc_ai index`), reranker (retrained from feedback.db),

@@ -145,10 +145,10 @@ class TestMusic(unittest.TestCase):
         self.assertEqual(c("Sobre las olas. Vals para piano"), ["780.8", "780.616.433", "78.085.2"])
         self.assertEqual(c("Estrellita (Little Star)", 3), ["784.3"])
         self.assertEqual(c("Streichquartett Nr. 14"), ["785.74"])
-        self.assertEqual(c("Symphonie Nr. 5 c-moll", 1), ["785.11"])
+        self.assertEqual(c("Symphonie Nr. 5 c-moll", 1), ["785.11", "78.082.1"])   # orchestra + symphony form
         self.assertEqual(c("Konzert für Violine und Orchester"), ["785.6", "780.614.332"])
         self.assertEqual(c("La Traviata. Opera in tre atti"), ["782"])
-        self.assertEqual(c("Missa solemnis"), ["783"])
+        self.assertEqual(c("Missa solemnis"), ["783.21"])
 
 
 class TestEnrich(unittest.TestCase):

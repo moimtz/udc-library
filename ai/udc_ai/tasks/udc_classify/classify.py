@@ -20,6 +20,93 @@ def _softmax(x, t):
     return x / x.sum()
 
 
+# ---------------------------------------------------------------- pieces shared with the offline evaluation
+# (udc_ai/evaluation/protocol.py re-ranks the stored candidates with them, without reading the PDF again)
+def knn_vote_fn(tree, neighbors):
+    """f(node) -> vote in [0, 1] from confirmed neighbours [(similarity, [main codes])]: 1 for the same class,
+    0.5 for an ancestor or descendant, weighted by similarity^4 (the closest neighbours decide)."""
+    parsed = []
+    for sim, codes in neighbors:
+        nodes = [tree.get(c) for c in codes if tree.get(c)]
+        if nodes:
+            parsed.append((sim ** 4, nodes))
+    total = sum(w for w, _ in parsed) or 1.0
+
+    def vote(node):
+        v = 0.0
+        for w, nodes in parsed:
+            rel = 0.0
+            for m in nodes:
+                rel = max(rel, 1.0 if m.uri == node.uri else 0.5 if tree.is_related(node, m) else 0.0)
+            v += w * rel
+        return v / total
+    return vote
+
+
+def default_scores(rows) -> np.ndarray:
+    """Hand-set weighted sum (before there are enough confirmations for the reranker). rows: [(node, feats)]."""
+    W = config.DEFAULT_WEIGHTS
+    return np.array([W["sim"] * f["sim"] + W["path"] * f["path"] + W["knn"] * f["knn"]
+                     + W["depth"] * min(f["depth"], 6) for _, f in rows])
+
+
+def select_diverse(tree, ranked, topn, conf_all, host_sim):
+    """Best `topn` of ranked [(node, feats, score)] with no ancestor/descendant between them.
+    host_sim(node) -> similarity of an example node's host (None = unknown: the example is kept)."""
+    chosen = []
+    for i, (n, f, sc) in enumerate(ranked):
+        if f["depth"] < config.MIN_SUGGEST_DEPTH:  # 0-9 alone are too general
+            continue
+        if n.origin == "example":
+            hs = host_sim(n)
+            if hs is not None and f["sim"] < hs + config.EXAMPLE_MARGIN:
+                continue  # the example does not beat its host node: the host stays
+        if all(not tree.is_related(n, c[0]) for c in chosen):
+            chosen.append((n, f, sc, float(conf_all[i]) if i < len(conf_all) else 0.0))
+        if len(chosen) == topn:
+            break
+    return chosen
+
+
+def branch(tree, n, level=2):
+    """'main' ancestor at the given level (level 2 = 2-digit class, e.g. 53 for 537.3)."""
+    chain = [x for x in tree.path(n) if x.kind == "main"]
+    return chain[min(level, len(chain)) - 1].uri
+
+
+def second_topic(tree, ranked, n, sc):
+    """A second subject joined with ':' only if almost tied with the first AND in another branch from the
+    2nd level on (not 537.3:537.6). Returns (node, feats) or None."""
+    for n2, f2, sc2 in ranked:
+        if sc - sc2 > config.SECOND_TOPIC_MAX_GAP:
+            break
+        if n2.uri != n.uri and f2["depth"] >= config.MIN_SUGGEST_DEPTH and \
+                f2["sim"] >= config.MIN_SIM and branch(tree, n2) != branch(tree, n):
+            return n2, f2
+    return None
+
+
+def literature_rewrite(tree, n, work_language: str | None, lang_code: str | None):
+    """A literature class (under 821) rewritten by the UDC rule 821 + language: the work's original language
+    when Wikidata knows it ("Spanish"), otherwise the document's language code ("=134.2"). The embeddings find
+    "literature" well but pick the language badly (El Periquillo Sarniento came out as 821.852.51).
+    Returns the new node, or None to keep n."""
+    if not any(x.notation == "821" for x in tree.path(n)):
+        return None
+    code = None
+    if work_language:
+        ln = auxmod.lang_node_by_name(work_language, tree)
+        code = ln.notation if ln is not None else None
+    target = auxmod.literature_class(code or lang_code, tree)
+    if target is None or any(x.uri == target.uri for x in tree.path(n)):
+        return None                                       # no such class, or n is already inside it
+    return target
+
+
+def in_music(tree, n) -> bool:
+    return any(x.notation == "78" for x in tree.path(n))
+
+
 class Classifier:
     def __init__(self, tree, index, embedder, feedback=None, reranker=None):
         self.tree, self.index, self.embedder = tree, index, embedder
@@ -79,24 +166,7 @@ class Classifier:
         return found
 
     def _knn_votes(self, neighbors):
-        """Devuelve f(node) -> voto en [0,1] según los vecinos ya confirmados."""
-        t = self.tree
-        parsed = []
-        for sim, codes in neighbors:
-            nodes = [t.get(c) for c in codes if t.get(c)]
-            if nodes:
-                parsed.append((sim ** 4, nodes))
-        total = sum(w for w, _ in parsed) or 1.0
-
-        def vote(node):
-            v = 0.0
-            for w, nodes in parsed:
-                rel = 0.0
-                for m in nodes:
-                    rel = max(rel, 1.0 if m.uri == node.uri else 0.5 if t.is_related(node, m) else 0.0)
-                v += w * rel
-            return v / total
-        return vote
+        return knn_vote_fn(self.tree, neighbors)
 
     def _emb_aux(self, kind, nodes, sim_of):
         vals = sorted(((sim_of(n), n) for n in nodes if n.uri in self.index.pos), key=lambda x: -x[0])
@@ -110,9 +180,22 @@ class Classifier:
         return None
 
     def _branch(self, n, level=2):
-        """Ancestro 'main' del nivel indicado (nivel 2 = clase de 2 dígitos, p. ej. 53 para 537.3)."""
-        chain = [x for x in self.tree.path(n) if x.kind == "main"]
-        return chain[min(level, len(chain)) - 1].uri
+        return branch(self.tree, n, level)
+
+    def _person_place(self, people, role):
+        """Place auxiliary from the country of the first person (Wikidata) with a known country: for literature
+        (role 'author') and music scores (role 'composer'). None when nobody has one."""
+        for p in people or []:
+            code = (p.get("country_code") or "").upper()
+            node = self.places.node_for(code) if code else None
+            if node is not None:
+                life = "–".join(str(x) for x in (p.get("born"), p.get("died")) if x)
+                return {"code": node.notation, "label": self._lbl(node), "source": "wikidata", "confidence": 0.6,
+                        "evidence": f"{role}: {p.get('label', '')} ({p.get('country', code)}{', ' + life if life else ''})"}
+        return None
+
+    def _literature(self, n, ctx, glob):
+        return literature_rewrite(self.tree, n, ctx.get("work_language"), (glob.get("lang") or {}).get("code"))
 
     def _special_nodes(self, main_node):
         out = []
@@ -169,9 +252,7 @@ class Classifier:
             scores = self.reranker.score(np.array([[f[k] for k in FEATURES] for _, f in rows]))
             mode, temp = "reranker", 1.0
         else:
-            W = config.DEFAULT_WEIGHTS
-            scores = np.array([W["sim"] * f["sim"] + W["path"] * f["path"] + W["knn"] * f["knn"]
-                               + W["depth"] * min(f["depth"], 6) for _, f in rows])
+            scores = default_scores(rows)
             temp = config.SOFTMAX_TEMP
         order = np.argsort(-scores)
         ranked = [(rows[i][0], rows[i][1], float(scores[i])) for i in order]
@@ -183,22 +264,12 @@ class Classifier:
             from udc_ai.documents import music
             info = music.StaffInfo(per_system=int(ctx["score"].get("per_system") or 0))
             music_sug = music.classify(ctx["score"].get("text", ""), info)
-            in78 = lambda n: any(x.notation == "78" for x in t.path(n))
-            ranked = [r for r in ranked if in78(r[0])]
+            ranked = [r for r in ranked if in_music(t, r[0])]
             conf_all = _softmax([r[2] for r in ranked[:8]], temp) if ranked else []
             topn -= 1
 
         # --- selección diversa (sin ancestros/descendientes entre sí)
-        chosen = []
-        for i, (n, f, sc) in enumerate(ranked):
-            if f["depth"] < config.MIN_SUGGEST_DEPTH:  # 0-9 solas son demasiado generales
-                continue
-            if n.origin == "example" and f["sim"] < sim_of(t.nodes[n.host]) + config.EXAMPLE_MARGIN:
-                continue  # el ejemplo no supera a su nodo anfitrión: se queda el anfitrión
-            if all(not t.is_related(n, c[0]) for c in chosen):
-                chosen.append((n, f, sc, float(conf_all[i]) if i < len(conf_all) else 0.0))
-            if len(chosen) == topn:
-                break
+        chosen = select_diverse(t, ranked, topn, conf_all, lambda n: sim_of(t.nodes[n.host]))
 
         # --- auxiliares globales (sin LLM)
         lang, lconf = ctx.get("lang") or (None, 0.0)
@@ -213,6 +284,8 @@ class Classifier:
         glob["time"] = auxmod.time_aux(" ".join([ctx.get("abstract", ""), views.get("toc", "")]), t,
                                        title=ctx.get("title", ""))
         glob = {k: v for k, v in glob.items() if v}
+        author_place = self._person_place(ctx.get("people"), "author") \
+            if config.WIKIDATA_LITERATURE_PLACE else None
 
         suggestions = []
         # --- UDC de un catálogo bibliotecario (p. ej. Biblioteca Nacional de Polonia, campo MARC 080):
@@ -238,6 +311,9 @@ class Classifier:
             # en una partitura el idioma solo cuenta si hay letra (obra vocal); el "tiempo" del texto (año de la
             # edición) y la forma documental no aplican
             maux = {k: v for k, v in glob.items() if k == "place" or (k == "lang" and vocal)}
+            composer = self._person_place(ctx.get("people"), "composer")
+            if composer and config.MUSIC_COMPOSER_PLACE and "place" not in maux:
+                maux["place"] = composer
             udc = compose([{"code": c} for c in music_sug["mains"]],
                           {k: v["code"] for k, v in maux.items() if k in config.AUX_ORDER})
             issues = validate(udc, t)
@@ -250,12 +326,17 @@ class Classifier:
                     "aux": maux, "ver_tambien": [], "score": 1.0, "confidence": config.SCORE_RULES_CONFIDENCE,
                     "issues": [{"level": lv, "msg": m} for lv, m in issues],
                     "explain": {"sim_node": 1.0, "origen": "partitura: " + "; ".join(music_sug["evidence"]),
-                                "detección": ctx["score"].get("why", "")},
+                                "detección": ctx["score"].get("why", ""),
+                                "composer": composer["evidence"] if composer else None},
                 })
         for n, f, sc, conf in chosen:
             if len(suggestions) >= want:                 # catálogo + partitura + embeddings = `want` en total
                 break
             rank = len(suggestions) + 1
+            lit_from = None
+            lit = self._literature(n, ctx, glob)
+            if lit is not None:
+                lit_from, n = n, lit
             mains = [{"code": n.notation}]
             per = {}
             for kind, nodes in (("special", self._special_nodes(n)), ("common", t.of_kind("common")),
@@ -269,25 +350,23 @@ class Classifier:
                     mains[0]["view" if kind == "viewpoint" else kind] = code
             second = None
             if rank == 1 and not ctx.get("title_only"):
-                # segundo tema con ':' solo si está casi empatado y es de otra rama desde el 2.º nivel
-                for n2, f2, sc2 in ranked:
-                    if sc - sc2 > config.SECOND_TOPIC_MAX_GAP:
-                        break
-                    if n2.uri != n.uri and f2["depth"] >= config.MIN_SUGGEST_DEPTH and \
-                            f2["sim"] >= config.MIN_SIM and self._branch(n2) != self._branch(n):
-                        second = (n2, f2)
-                        mains.append({"code": n2.notation})
-                        break
-            udc = compose(mains, {k: v["code"] for k, v in glob.items() if k in config.AUX_ORDER})
+                second = second_topic(t, ranked, n, sc)
+                if second:
+                    mains.append({"code": second[0].notation})
+            sug_glob = dict(glob)
+            # literature: the author's country (Wikidata) is the place of the literature, e.g. 821.134.2(720)
+            if author_place and "place" not in sug_glob and any(x.notation == "82" for x in t.path(n)):
+                sug_glob["place"] = author_place
+            udc = compose(mains, {k: v["code"] for k, v in sug_glob.items() if k in config.AUX_ORDER})
             issues = validate(udc, t)
-            if any(lv == "error" for lv, _ in issues):
+            if any(lv == "error" for lv, _ in issues) or any(s["udc"] == udc for s in suggestions):
                 continue
             suggestions.append({
                 "rank": rank, "udc": udc,
                 "main": [{"code": m["code"], "label": self._lbl(t.get(m["code"])),
                           "origin": t.get(m["code"]).origin or "class",
                           "path": [f"{x.notation} {self._lbl(x)}" for x in t.path(t.get(m["code"]))]} for m in mains],
-                "aux": {**glob, **per},
+                "aux": {**sug_glob, **per},
                 "ver_tambien": self._see_also_list(n, sim_of),
                 "score": round(sc, 3), "confidence": round(conf, 2),
                 "issues": [{"level": lv, "msg": m} for lv, m in issues],
@@ -297,12 +376,14 @@ class Classifier:
                                        f"{self._lbl(t.nodes[n.host])}" if n.origin == "example" else "clase del árbol"),
                             "via_see_also": (f"{via[n.uri].notation} {self._lbl(via[n.uri])}" if n.uri in via else None),
                             "segundo_tema": (f"{second[0].notation} {self._lbl(second[0])}" if second else None),
+                            "literature_by_language": (f"{lit_from.notation} -> {n.notation} (821 + language)"
+                                                       if lit_from is not None else None),
                             "retroceder_a": [f"{x.notation} {self._lbl(x)}" for x in t.ancestors(n) if x.kind == "main" and not x.is_range][::-1][:3]},
             })
         top = suggestions[0] if suggestions else None
         low = (top is None or top["confidence"] < config.LOW_CONFIDENCE or top["explain"]["sim_node"] < config.MIN_SIM
                or bool(ctx.get("title_only")))
-        cands = [{"code": n.notation, "feats": f} for n, f, _ in ranked[:30]]
+        cands = [{"code": n.notation, "feats": f} for n, f, _ in ranked[:config.KEEP_CANDIDATES]]
         note = "BAJA CONFIANZA: revisa manualmente." if low else ""
         if ctx.get("title_only"):
             note = "SOLO TÍTULO (PDF escaneado sin OCR): sugerencia orientativa. " + note

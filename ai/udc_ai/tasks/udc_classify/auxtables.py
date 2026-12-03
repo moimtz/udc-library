@@ -22,6 +22,26 @@ def _by_notation(tree, notation):
     return next((n for n in tree.nodes.values() if n.notation == notation), None)
 
 
+def lang_node_by_name(name: str, tree):
+    """Node of the language table "=" whose English label is `name` ("Spanish" -> =134.2), or None."""
+    target = _norm(name or "")
+    if not target:
+        return None
+    nodes = tree.of_kind("lang")
+    exact = [n for n in nodes if _norm(_en(n, tree)) == target or _norm(_primary(_en(n, tree))) == target]
+    pref = [n for n in nodes if _norm(_en(n, tree)).startswith((target + " ", target + ",", target + "."))]
+    pick = sorted(exact or pref, key=lambda n: (len(n.notation), n.notation))
+    return pick[0] if pick else None
+
+
+def literature_class(lang_code: str | None, tree):
+    """UDC rule: the literature of a language is 821 followed by the language's number without '='
+    (=134.2 Spanish -> 821.134.2 Spanish literature). None if this tree has no such class."""
+    if not lang_code or not lang_code.startswith("="):
+        return None
+    return tree.get("821." + lang_code[1:])
+
+
 def lang_aux(iso: str | None, conf: float, tree) -> dict | None:
     """Tabla de lengua para cualquier idioma: excepción de config.LANG_UDC o nombre inglés CLDR -> nodo."""
     if not iso:
@@ -32,12 +52,7 @@ def lang_aux(iso: str | None, conf: float, tree) -> dict | None:
         name = locales.language_name_en(iso)
         if not name:
             return None
-        target = _norm(name)
-        nodes = tree.of_kind("lang")
-        exact = [n for n in nodes if _norm(_en(n, tree)) == target or _norm(_primary(_en(n, tree))) == target]
-        pref = [n for n in nodes if _norm(_en(n, tree)).startswith((target + " ", target + ",", target + "."))]
-        pick = sorted(exact or pref, key=lambda n: (len(n.notation), n.notation))
-        n = pick[0] if pick else None
+        n = lang_node_by_name(name, tree)
     if n is None:
         return None
     return {"code": n.notation, "label": _en(n, tree), "source": "language-detection",

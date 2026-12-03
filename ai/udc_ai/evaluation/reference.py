@@ -1,4 +1,4 @@
-"""Libro de referencia: los datos correctos de cada PDF de la colección (books/gold/referencia.xlsx).
+"""Libro de referencia: los datos correctos de cada PDF de la colección (reference/referencia.xlsx).
 
 Sirve para tres cosas:
   1. guiar la importación masiva (bulk_import.py plan --gold referencia.csv toma de aquí UDC, tipo, título,
@@ -16,6 +16,8 @@ Cada vez que se guarda se exporta también referencia.csv (hoja Libros en texto,
     python -m udc_ai reference predictions output\\results.json --as v0.1.0
     python -m udc_ai reference evaluate [--solo-verificados]
     python -m udc_ai reference export                          # solo regenera referencia.csv
+    python -m udc_ai reference audit [results.json]            # lista priorizada de filas a revisar
+    python -m udc_ai reference verify [--fold 0]               # verificación A CIEGAS, fila por fila
 """
 from __future__ import annotations
 
@@ -29,7 +31,7 @@ import config
 from udc_ai.documents.metadata import detect_language, find_identifiers, parse_filename, similar
 from udc_ai.tasks.udc_classify.notation import components
 
-REF_XLSX = config.BASE_DIR / "books" / "gold" / "referencia.xlsx"
+REF_XLSX = config.REFERENCE_XLSX
 
 # (columna, se edita a mano?, ancho). Las grises se calculan o vienen del archivo.
 LIBROS = [
@@ -85,6 +87,8 @@ Comandos (en la carpeta ai):
   .venv\\Scripts\\python.exe -m udc_ai reference add books
   .venv\\Scripts\\python.exe -m udc_ai reference predictions output\\results_v0.1.0.json --as v0.1.0
   .venv\\Scripts\\python.exe -m udc_ai reference evaluate
+  .venv\\Scripts\\python.exe -m udc_ai reference audit output\\results_v0.1.0.json
+  .venv\\Scripts\\python.exe -m udc_ai reference verify --fold 0     (verificación a ciegas)
 Cierra el Excel antes de correrlos. Cada vez que se guarda se escribe también referencia.csv (para git).
 """
 
@@ -284,7 +288,7 @@ def prefill(pdf: Path, root: Path) -> dict:
 def add(paths: list[str], ref: Path = REF_XLSX) -> int:
     data = load(ref)
     have = {r.get("sha256") for r in data["libros"]}
-    root = ref.parent.parent   # books/: las rutas se guardan relativas a ella cuando se puede
+    root = config.BOOKS_DIR.resolve()   # las rutas se guardan relativas a books/ cuando se puede
     new = 0
     for p in map(Path, paths):
         files = sorted(x for x in p.rglob("*") if x.suffix.lower() == ".pdf") if p.is_dir() else [p]
@@ -459,3 +463,218 @@ def evaluate_ref(tree, only_verified=False, ref: Path = REF_XLSX) -> dict:
     for r in data["resumen"]:
         print("  ".join(f"{str(x):<14}" if i else f"{str(x):<58}" for i, x in enumerate(r)))
     return per
+
+
+# --------------------------------------------------------------------------- audit: what to check first
+AUDIT_COLS = ["priority", "fold", "archivo", "estado", "udc", "system_top1", "catalog_udc", "issues"]
+
+
+def _chain_codes(tree, code: str) -> list[str]:
+    n = tree.get(code) if code else None
+    return [x.notation for x in tree.path(n) if x.kind == "main"] if n else []
+
+
+def audit_rows(libros: list[dict], tree, results: list[dict] | None = None) -> list[dict]:
+    """Automatic checks of every row, with a priority to verify by hand (higher = look first):
+      100  the UDC (or an alternative) is not valid in this tree, or uses a cancelled class
+       50  a library catalogue (MARC 080) gives a different main class (from level 2 on)
+       30  the classifier's first suggestion differs from level 1 (another main division: 5 vs 6)
+       20  ... differs at level 2
+       10  language table "=" or form "(0...)" inconsistent with the row's language or type
+    The checks do not prove the row wrong: they say where a human look pays off most."""
+    from udc_ai.evaluation.protocol import fold_of
+    from udc_ai.tasks.udc_classify.auxtables import form_aux, lang_aux
+    from udc_ai.tasks.udc_classify.notation import validate
+    by_sha1 = {r.get("sha1"): r for r in results or []}
+    out = []
+    for row in libros:
+        issues, prio = [], 0
+        udc = _norm(row.get("udc", ""))
+        if not udc:
+            issues.append("no UDC")
+            prio = max(prio, 100)
+        for code in _accepted(row):
+            for lv, msg in validate(code, tree):
+                if lv == "error":
+                    issues.append(f"{code}: {msg}")
+                    prio = max(prio, 100)
+            for m in components(code).get("main", []):
+                if tree.get(m) is None and tree.cancellation(m):
+                    issues.append(f"{m}: cancelled class")
+                    prio = max(prio, 100)
+        c = components(udc) if udc else {}
+        main = (c.get("main") or [""])[0]
+        music = main.startswith("78") and not main.startswith(("782", "783", "784"))
+        exp_lang = lang_aux(row.get("language") or None, 1.0, tree)
+        if exp_lang and not music and exp_lang["code"] not in c.get("lang", []):
+            issues.append(f"language '{row.get('language')}' but no {exp_lang['code']}")
+            prio = max(prio, 10)
+        exp_form = form_aux(row.get("type", ""), None, "", tree)
+        if exp_form and exp_form["code"] not in c.get("form", []):
+            issues.append(f"type '{row.get('type')}' usually takes {exp_form['code']}")
+            prio = max(prio, 10)
+        res = by_sha1.get(row.get("sha1"))
+        top1, cat = "", ""
+        if res:
+            sugg = res["classification"].get("suggestions", [])
+            cat = next((s["udc"] for s in sugg if s.get("main") and s["main"][0].get("origin") == "catalog"), "")
+            top1 = next((s["udc"] for s in sugg if s.get("main") and s["main"][0].get("origin") != "catalog"), "")
+            if cat and main:
+                cm = (components(cat).get("main") or [""])[0]
+                if _chain_codes(tree, cm)[:2] != _chain_codes(tree, main)[:2]:
+                    issues.append(f"catalogue says {cat}")
+                    prio = max(prio, 50)
+            if top1 and main:
+                a = _chain_codes(tree, (components(top1).get("main") or [""])[0])
+                b = _chain_codes(tree, main)
+                if a[:1] != b[:1]:
+                    issues.append("classifier disagrees at level 1")
+                    prio = max(prio, 30)
+                elif a[:2] != b[:2]:
+                    issues.append("classifier disagrees at level 2")
+                    prio = max(prio, 20)
+        if row.get("estado") == "verificado" and prio < 100:
+            prio = 0                                     # already checked by a person: only hard errors remain
+        out.append({"priority": prio, "fold": fold_of(row["sha256"]) if row.get("sha256") else "",
+                    "archivo": row.get("archivo", ""), "estado": row.get("estado", ""), "udc": row.get("udc", ""),
+                    "system_top1": top1, "catalog_udc": cat, "issues": " | ".join(issues)})
+    return sorted(out, key=lambda r: (-r["priority"], str(r["fold"]), r["archivo"].lower()))
+
+
+def audit(tree, results_paths: list[str], ref: Path = REF_XLSX, out: Path | None = None) -> list[dict]:
+    from collections import Counter
+    from udc_ai.evaluation.protocol import load_results
+    data = load(ref)
+    if not data["libros"]:
+        raise RefError(f"La referencia está vacía. ({ref})")
+    rows = audit_rows(data["libros"], tree, load_results(results_paths) if results_paths else None)
+    out = out or config.OUTPUT_DIR / "reference_audit.csv"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.open("w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=AUDIT_COLS)
+        w.writeheader()
+        w.writerows(rows)
+    print(f"{len(rows)} rows -> {out}")
+    print("  by priority:", dict(sorted(Counter(r["priority"] for r in rows).items(), reverse=True)))
+    for r in rows[:20]:
+        if r["priority"]:
+            print(f"  [{r['priority']:>3}] {r['archivo'][:50]:<50} {r['udc']:<26} {r['issues'][:100]}")
+    return rows
+
+
+# --------------------------------------------------------------------------- verify: blind, row by row
+def verify(tree, fold: int | None = None, by: str = "", ref: Path = REF_XLSX, order: str = "fold") -> int:
+    """Blind verification of the reference: for each row not yet verified you see the bibliographic data (and
+    can open the PDF) and type YOUR UDC before seeing the stored one, so the stored proposal (often another
+    AI's) cannot anchor you. Then both are compared and you decide. Saved after every row (close Excel first).
+    fold: only that fold (the test fold first: its metrics become human-checked soonest).
+    order: 'fold' (by file name) or 'audit' (the audit's priority first)."""
+    import os
+    from udc_ai.evaluation.protocol import fold_of
+    from udc_ai.tasks.udc_classify.notation import validate
+    data = load(ref)
+    rows = [r for r in data["libros"] if r.get("estado") != "verificado" and r.get("sha256")
+            and (fold is None or fold_of(r["sha256"]) == fold)]
+    if order == "audit":
+        prio = {a["archivo"]: a["priority"] for a in audit_rows(data["libros"], tree)}
+        rows.sort(key=lambda r: (-prio.get(r["archivo"], 0), r["archivo"].lower()))
+    else:
+        rows.sort(key=lambda r: r["archivo"].lower())
+    print(f"{len(rows)} rows to verify" + (f" in fold {fold}" if fold is not None else "") +
+          ". Enter = skip · o = open the PDF · q = quit")
+
+    def ask(prompt):
+        while True:
+            v = input(prompt).strip()
+            if v.lower() in ("", "q", "o"):
+                return v.lower()
+            bad = [m for lv, m in validate(v, tree) if lv == "error"]
+            if not bad:
+                return v
+            print("  Not valid:", "; ".join(bad))
+
+    done = 0
+    for i, r in enumerate(rows, 1):
+        print("\n" + "=" * 78)
+        print(f"[{i}/{len(rows)}] {r['archivo']}")
+        for k in ("title", "creators", "date", "type", "language", "publisher", "paginas", "observaciones"):
+            if r.get(k):
+                print(f"  {k:<12} {r[k]}")
+        mine = ask("Your UDC (blind) > ")
+        while mine == "o":
+            pdf = config.BOOKS_DIR / (r.get("ruta") or r["archivo"])
+            if pdf.exists():
+                os.startfile(pdf)  # noqa: S606  (Windows: opens it in the default viewer)
+            else:
+                print("  Not found:", pdf)
+            mine = ask("Your UDC (blind) > ")
+        if mine == "q":
+            break
+        if not mine:
+            continue
+        stored = r.get("udc", "")
+        print(f"  stored: {stored or '—'}   ({r.get('fuente_udc', '')})" +
+              (f"   alternatives: {r['udc_alternativas']}" if r.get("udc_alternativas") else ""))
+        alts, note = r.get("udc_alternativas", ""), ""
+        if _norm(mine) in _accepted(r):
+            final = stored
+            print("  ✔ same as the stored one" if _norm(mine) == _norm(stored) else
+                  "  ✔ one of the accepted alternatives")
+        else:
+            c = input("  Different. Enter = keep YOURS · s = keep the stored one · b = yours, with the stored one "
+                      "as an alternative · x = skip > ").strip().lower()
+            if c == "x":
+                continue
+            if c == "s":
+                final, note = stored, f"verificación a ciegas propuso: {mine}"
+            elif c == "b":
+                final = mine
+                alts = " ; ".join(x.strip() for x in [stored] + alts.split(";") if x.strip())
+            else:
+                final, note = mine, f"propuesta anterior: {stored}"
+        r["udc"], r["udc_alternativas"] = final, alts
+        if note:
+            r["nota_udc"] = (r.get("nota_udc", "") + " | " if r.get("nota_udc") else "") + note
+        if final == mine:
+            r["fuente_udc"] = "persona (a ciegas)"
+        r["estado"] = "verificado"
+        r["revisado"] = f"{by or os.environ.get('USERNAME', '')} {date.today().isoformat()} (a ciegas)".strip()
+        save(data, ref)
+        done += 1
+    print(f"\n{done} rows verified.")
+    return done
+
+
+# --------------------------------------------------------------------------- split: run plans for a held-out fold
+def split(fold: int | None = None, ref: Path = REF_XLSX, out_dir: Path | None = None) -> dict[str, Path]:
+    """Two plans for `run --plan` from the reference: the test fold (default config.EVAL_TEST_FOLD) and every
+    other fold (train). Column 'file' = absolute path of the PDF; 'fold' and 'estado' for reading. Rows without
+    a SHA-256 are left out (no fold); PDFs not found are reported and left out."""
+    from udc_ai.evaluation.protocol import fold_of
+    fold = config.EVAL_TEST_FOLD if fold is None else fold
+    out_dir = out_dir or config.OUTPUT_DIR
+    data = load(ref)
+    plans = {"train": [], "test": []}
+    missing = []
+    for r in sorted(data["libros"], key=lambda r: r["archivo"].lower()):
+        if not r.get("sha256"):
+            continue
+        pdf = (config.BOOKS_DIR / (r.get("ruta") or r["archivo"])).resolve()
+        if not pdf.exists():
+            missing.append(r["archivo"])
+            continue
+        f = fold_of(r["sha256"])
+        plans["test" if f == fold else "train"].append({"file": str(pdf), "fold": f, "estado": r.get("estado", "")})
+    out_dir.mkdir(parents=True, exist_ok=True)
+    paths = {}
+    for name, rows in plans.items():
+        p = out_dir / f"plan_fold{fold}_{name}.csv"
+        with p.open("w", encoding="utf-8-sig", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=["file", "fold", "estado"])
+            w.writeheader()
+            w.writerows(rows)
+        paths[name] = p
+        print(f"{name}: {len(rows)} PDF -> {p}")
+    for m in missing:
+        print("  not found in books/:", m)
+    return paths

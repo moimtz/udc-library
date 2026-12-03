@@ -15,14 +15,15 @@ ai/
 │   ├── tasks/
 │   │   ├── __init__.py     ENABLED: the tasks the service offers
 │   │   ├── udc_classify/   UDC classification: task.py, classify, embed, tree, auxtables, notation, feedback
-│   │   └── metadata/       identifier lookups, verification, optional LLM
+│   │   └── metadata/       identifier lookups, Wikidata, verification, optional LLM
 │   ├── documents/          reading documents: pdfio (PDF, OCR), metadata, music (scores), locales
-│   └── evaluation/         evaluate (metrics), reference (reference table)
+│   └── evaluation/         evaluate (metrics), protocol (folds, cross-validation), reference (reference table)
 ├── scripts/run_ai.bat      starts the service (used by the UDCLibrary-AI start-up task)
 ├── tests/                  tests (unittest)
 ├── data/                   index, feedback.db, caches (almost all of it out of git)
-├── books/                  test PDFs and gold answers (only the gold CSV files are in git)
-└── output/                 results.json, sample_plan.csv, gold.csv (out of git)
+├── books/                  the test PDFs, all in one folder (out of git: copyrighted)
+├── reference/              referencia.xlsx, the truth for every PDF (only referencia.csv is in git)
+└── output/                 results.json, metrics.json, reference_audit.csv (out of git)
 ```
 
 The UDC syntax and notation shared with the server live in `shared/python/udc_core`. The package adds that folder
@@ -90,18 +91,19 @@ To use an NVIDIA GPU, install the CUDA build of torch instead of the CPU one:
 python -m udc_ai index                       # 1) load the RDF, print statistics, build the index
 python -m udc_ai tree --kind form            # 2) inspect your tree (form, place, lang, time, common, special, main)
 python -m udc_ai sample C:\books --n 28      # 3) pick a stratified sample -> output\sample_plan.csv
-python -m udc_ai run C:\books_sample         # 4) process PDFs -> output\results.json
-python -m udc_ai review --blind              # 5) review/confirm (with --blind you type your UDC first)
-python -m udc_ai evaluate                    # 6) metrics against output\gold.csv
+python -m udc_ai run books --no-learning     # 4) process PDFs -> output\results.json (clean baseline)
+python -m udc_ai reference audit             # 5) automatic checks of the reference -> output\reference_audit.csv
+python -m udc_ai reference verify --fold 0   # 6) verify the reference BLIND, the test fold first
+python -m udc_ai evaluate                    # 7) cross-validated metrics against the reference (§4.5)
+python -m udc_ai learn                       # 8) verified rows -> learning examples (feedback.db) + reranker
 python -m udc_ai validate "94(460)\"18\""    # utility: validate any notation
 ```
 - To process the sample chosen by `sample`: `python -m udc_ai run --plan output\sample_plan.csv`.
 - **The file name** is used as a hint for the title, authors, edition and year (source `filename`). It confirms
   what the PDF already says, and only wins on its own when the text supports it.
-- **`gold.csv`** leaves the "true" metadata columns empty; fill them in by hand for field metrics. `*_detectado` is
-  what the system extracted.
-- **Useful `run` flags**: `--limit 5`, `--resume`, `--ocr`, `--ner`, `--verify` (Crossref/Open Library, annotates
-  only) and `--llm` (optional, see §6).
+- **Useful `run` flags**: `--limit 5`, `--resume` (skips the PDFs already in `--out`), `--ocr`, `--ner`, `--verify` (Crossref/Open Library, annotates
+  only), `--offline` (no catalogue or Wikidata lookups), `--no-learning` (neither kNN nor reranker: the clean
+  baseline `evaluate` needs) and `--llm` (optional, see §6).
 - After changing the RDF, start with `index`: its output shows how the auxiliary tables were detected.
 
 ### 2.1 Documents in any language
@@ -123,16 +125,17 @@ command-line messages are in Spanish.
 - **OCR**: the language is detected per document (see §1, item 4). Without a reliable detection, the Latin-script
   model is used.
 
-### Building an unbiased gold set
-Take 25–30 PDFs from `sample_plan.csv` and use `review --blind`: you type **your** UDC before seeing the
-suggestion. If you only accept suggestions, the metrics measure your tendency to accept, not the quality.
-
-- **Enter** saves your UDC both in the gold set and as a learning example.
-- **If your notations are already decided**, put them in `books\gold\udc_gold.csv` (columns `file,udc,nota`, where
-  `file` = the PDF's name). `review --blind` takes them from there without asking, and only asks for the missing
-  ones.
-- Another file: `--answers path.csv`. To turn it off: `--answers ""`.
-- Reviewing a document again replaces its learning example; it does not duplicate it.
+### Verifying the reference blind
+The reference table (§4.4) is the only truth. Most of its UDCs were proposed by another AI, so they are weak
+labels until a person checks them. `reference verify` shows one row at a time (title, authors, date, type…; `o`
+opens the PDF) and asks for **your** UDC **before** showing the stored one, so the proposal cannot anchor you.
+- Same as the stored one (or one of its accepted alternatives): the row becomes `verificado`.
+- Different: Enter keeps yours (the old one goes to `nota_udc`), `s` keeps the stored one, `b` keeps yours and the
+  stored one as an accepted alternative.
+- `--fold 0` verifies the test fold first (§4.5), so its metrics become human-checked soonest; `--order audit`
+  goes by the audit's priority instead. Each row is saved at once (close Excel first).
+- `reference audit [results.json]` lists what to look at first: invalid or cancelled notations, a catalogue that
+  disagrees, the classifier disagreeing from level 1 or 2, language or form inconsistent with the row.
 
 ### 2.2 Music scores
 Scores are detected by their **staves** (`udc_ai/documents/music.py`): five evenly spaced lines, repeated, looked
@@ -142,13 +145,23 @@ for in a few pages at low resolution.
   comes from IMSLP, MuseScore, LilyPond…
 - A book **about** music (harmony, orchestration, counterpoint, exercises…) is not a score, even with examples.
 
-For a score, the first suggestion comes from rules within class 78:
-- **genre or ensemble**, from multilingual keywords: opera `782`, sacred `783`, song `784.3`, choir `784.1`,
-  orchestra `785.11`, concerto `785.6`, chamber `785.72-.79`;
+For a score, the first suggestion comes from rules within class 78 (every notation checked against the tree):
+- **genre or ensemble**, from multilingual keywords: opera `782` (buffa `782.7`, operetta/zarzuela `782.8`),
+  sacred `783` (mass `783.21`, requiem/Te Deum `783.29`, psalm `783.27`, oratorio/passion `783.3`, motet `783.4`,
+  Gregorian chant `783.51`, chorale `783.53`), vocal (madrigal `784.15`, folk song `784.4`, children's song
+  `784.67`, song `784.3`, choir `784.1`), orchestra `785.11`, concerto `785.6`, chamber `785.72-.78`;
 - with no keywords, the **staves per system**: 2 keyboard, 3 voice and piano, 4 quartet, 8+ orchestra;
-- a solo instrument → `780.8:instrument` (`780.616.433` piano, `780.616.31` harpsichord, `780.614.332` violin…);
-- the **form**, joined with `:` (`78.083.2` variations, `78.083.3` toccata, `78.085.2` waltz…). Example:
-  `780.8:780.616.433:78.083.3`.
+- a solo instrument → `780.8:instrument` (piano, harpsichord, organ, strings, winds, brass, percussion…), with its
+  **pitch** when the instrument comes in sizes (`780.643.2.013` alto saxophone, `780.643.1.015.2` bass clarinet).
+  "Sonata for flute and piano": the piano accompanies, the flute is the instrument;
+- the **form**, joined with `:` (`78.083.2` variations, `78.083.3` toccata, `78.083.6` impromptu, `78.082.1`
+  symphony, `78.085.2` waltz, `78.085.3` ragtime…);
+- up to two **characteristics** of the edition or the music: piano reduction `78.089.7`, arrangement `78.088`, parts
+  `78.089.6`, collected works `78.089.8`, jazz `78.036.9`, ethnic music `78.031.4`, for learning `78.087.5`, solo
+  with accompaniment `78.087.2`.
+
+Example: `780.8:780.616.433:78.083.3`. Clefs are left for a later, visual phase: telling them apart needs optical
+music recognition; today the register comes from words ("alto", "bass") and the layout from the staves.
 
 The language is only added if the work is vocal. Thresholds: `SCORE_*` in `config.py`. Suggestions 2 and 3 stay
 within class 78.
@@ -168,8 +181,28 @@ How the answers are used:
 - External fields come in with confidence 0.9, so they win over what was extracted from the PDF.
 - If the catalogue title matches the PDF's, the more complete one is kept.
 - The subjects and the LC/Dewey classes, as text, form the classifier's `subjects` view, with weight 0.3. That
-  weight was calibrated with the gold set: more weight pulls towards neighbouring classes.
+  weight was calibrated with the 50 blind-classified PDFs: more weight pulls towards neighbouring classes.
 - Only the identifier is sent. The answers are cached in `data/lookup_cache.json`.
+
+### 2.4 Wikidata: the work and its people
+Some documents say little about their subject in their own text: the first pages of "El Periquillo Sarniento" are
+a preface and a copyright notice. `udc_ai/tasks/metadata/wikidata.py` asks Wikidata (`WIKIDATA_ENABLED`; off with
+`--offline`):
+- **The work, by title**, for every document: accepted only if a label or alias equals the title (in English or the
+  document's language) and its kind is a creative work (novel, poem, opera, musical composition…). Its kind, genre,
+  language and people (author, composer) go into the `authors` view (weight in `VIEW_WEIGHTS`).
+- **Literature**: a class under 821 is rewritten by the UDC rule *821 + language* (`=134.2` → `821.134.2`), with
+  the work's original language when Wikidata knows it; the author's country becomes the place auxiliary
+  (`WIKIDATA_LITERATURE_PLACE`). "El Periquillo" went from `821.852.51` to `821.134.2(720)`.
+- **Scores**: the work's kind and genre ("waltz", "opera buffa") feed the music rules; the composer's country goes
+  to `explain.composer`, and to the place auxiliary only with `MUSIC_COMPOSER_PLACE` (the reference uses it only
+  for some composers: to be decided by measuring).
+- **People by name** are looked up only for scores, keeping people with a musical occupation
+  (`WIKIDATA_PEOPLE_BY_NAME`): namesakes are common and the document's meaning did not tell them apart (the James
+  Stewart of the calculus book was not among the first 30 results; "Manuel Ponce" the composer tied with a
+  researcher).
+
+Only titles and names are sent; the facts are cached in `data/lookup_cache.json`, one request per second at most.
 
 ## 3. Where to change things (all in `config.py`)
 
@@ -185,6 +218,8 @@ How the answers are used:
 | When a combination example beats its class | `EXAMPLE_MARGIN` (see §4.1) |
 | Alternative classes through "See also" | `SEE_ALSO_FROM`, `SEE_ALSO_MAX` (see §4.2) |
 | Order of the auxiliaries in a notation | `AUX_ORDER` |
+| Evaluation folds and test fold | `EVAL_FOLDS`, `EVAL_TEST_FOLD`, `EVAL_STATES`, `LEARN_STATES` (see §4.5) |
+| Wikidata | `WIKIDATA_*`, `MUSIC_COMPOSER_PLACE` (see §2.4) |
 
 To add a new type, for example `computerProgram`:
 1. Enable it in `enabled_types` in `zotero_overlay.json`; the server and the AI both read it there.
@@ -254,9 +289,9 @@ classes in different branches. The AI uses them **both ways**, since UDC Online 
   - Only main-table classes come in, because the score uses the chain of main classes.
   - `explain.via_see_also` says which class it came from.
 - **Visible alternatives**: each suggestion carries `ver_tambien` (up to `SEE_ALSO_MAX`, from any table, auxiliaries
-  such as `2-533` included) with their similarity to the document. `run` and `review` show the first 3.
+  such as `2-533` included) with their similarity to the document.
 - **Reranker**: it gets the `see_also` mark (1 if the class is linked from one of the best candidates) and learns
-  from your confirmations how much it is worth.
+  from the confirmations how much it is worth.
   - Older confirmations count the same: without the mark, it counts as 0.
   - A `reranker.pkl` trained before this feature is discarded; retrain it with `python -m udc_ai train`.
 - **Pending for calibration**: prefer a linked class as the second subject (`A:B`) in near ties.
@@ -271,23 +306,14 @@ They are not nodes, so they are never proposed.
   por: 56; 598.1`.
   - The severity is the same as for any missing class: an error in the main class, a warning in auxiliaries.
   - Reused notations (`94`) are valid.
-- **Evaluation**: if your gold set uses a cancelled main class with **a single** replacement, hitting that
+- **Evaluation**: if the reference uses a cancelled main class with **a single** replacement, hitting that
   replacement counts in `clase_principal_top1_con_reemplazos` / `top3_con_reemplazos`. The usual metrics do not
   change; `gold_con_notaciones_canceladas` says how many documents are affected.
 - **Pending for calibration**: detect the notation printed in the PDF and add the old label to the replacement's
   text.
 
-### `evaluate` metrics
-- `clase_principal_top1/top3`: the main class(es) match your gold in suggestion 1 / in any of the 3.
-- `notacion_completa_top1`: the whole notation matches (very demanding).
-- `acierto_por_nivel`: `nivel_2: 14/20` = of 20 documents whose gold reaches depth 2, 14 were right, going down
-  the tree.
-- `tablas_auxiliares`: per table, how many your gold had, how many were proposed and how many were right
-  (precision and coverage).
-- `campos`: title (similarity ≥ 0.85), year, language and type.
-
-### 4.4 Reference table (`books\gold\referencia.xlsx`)
-The correct data for **every PDF in the collection**, not only the gold sample:
+### 4.4 Reference table (`reference\referencia.xlsx`)
+The correct data for **every PDF in the collection** (`books\`, one folder):
 - the complete UDC, with accepted alternatives;
 - the bibliographic data: Zotero type, title, authors, translators/editors, edition, volume, series, number,
   journal, date, publisher, place, ISBN, DOI, language and original language;
@@ -300,8 +326,9 @@ has three sheets:
     `verificado` (reviewed by a person) · `dudoso`.
   - `fuente_udc` says who decided the UDC.
 - **Predicciones**: what each version of the classifier proposed. It is kept apart so you can review blind.
-- **Resumen**: metrics per version, one column per version. They are the same as `evaluate`, plus "accepting
-  alternatives", first author and cover page.
+- **Resumen**: metrics per version, one column per version, of the suggestions exactly as each run stored them
+  (plus "accepting alternatives", first author and cover page). For learning without leakage, use `evaluate`
+  (§4.5).
 
 Saving also writes `referencia.csv` (the Libros sheet as text), which **is in git**.
 
@@ -310,24 +337,81 @@ python -m udc_ai reference add books                                   # new PDF
 python -m udc_ai reference predictions output\results_v0.1.0.json --as v0.1.0
 python -m udc_ai reference evaluate [--solo-verificados]               # -> Resumen sheet
 python -m udc_ai reference export                                      # only rewrites referencia.csv
+python -m udc_ai reference audit output\results_v0.1.0.json            # what to verify first
+python -m udc_ai reference verify --fold 0                             # blind verification (§2.1)
+python -m udc_ai reference split                                       # run plans: test fold 0 / the rest (§4.5)
 ```
 Close Excel before running them.
 - **`add`** extracts what it can without classifying: file name, metadata, ISBN and copyright year from the first
   pages, publisher, language and first page with content. Review those rows and add their UDC.
 - **To compare a new AI**: run it on `books`, store its `results.json` with `predictions --as <name>` and run
   `evaluate` again.
-- **Bulk import** uses the reference with `python -m library_server bulk-import plan ... --gold referencia.csv`
-  (see `docs/guide.md`).
+- **Bulk import** uses the reference with `python -m library_server bulk-import plan ... --gold
+  ai\reference\referencia.csv` (see `docs/guide.md`).
 
 First version (2026-11-27), 175 PDFs:
-- 50 UDCs come from the gold sample.
+- 50 UDCs come from the user's blind sample (the former `books\gold\udc_gold.csv`, merged here on 2026-12-02).
 - 125 were decided by Claude (Opus 5.5) from the title page, the copyright page and the table of contents, all
   checked against the tree; Claude also reviewed the bibliographic data.
 - Everything is `propuesto` until a person reviews it, except the user's correction of Goldberg.
 
+### 4.5 Evaluation protocol (`evaluate`, `udc_ai/evaluation/protocol.py`)
+The classifier learns from confirmed documents (kNN votes, reranker). Scoring a document with a model that already
+learnt its answer is **data leakage**: version 1.0.0 was measured that way (its `feedback.db` and `reranker.pkl`
+held the same 50 documents it was evaluated on).
+- **Folds**: each document goes to fold `int(sha256[:12], 16) % EVAL_FOLDS`. Stable (new PDFs never move the
+  others) and with no list to maintain.
+- **Cross-validation**: for each fold, the kNN examples and the reranker come only from the other folds; every
+  document is predicted once, by a model that never saw it. `--fold N` evaluates one fold only (train/test split).
+- **Offline re-ranking**: learning only changes the order of the candidates, and `results.json` keeps them
+  (`_candidates`, `KEEP_CANDIDATES`) with the document's embedding. Each fold re-ranks in seconds, with the same
+  functions as the classifier: the whole protocol over 175 PDFs takes ~10 s instead of hours.
+- **Modes**: `as_run` (the stored suggestions), `zero_shot` (no learning), `knn` (neighbours' vote), `reranker`
+  (vote + logistic regression).
+- **Truth**: reference rows `propuesto` + `verificado` (`EVAL_STATES`); `--only-verified` uses only the ones a person
+  checked. `--learn-states` chooses what the folds may learn from.
+- **Limit**: the candidate pool comes from the run; for a pool that depends on nothing learnt, run with
+  `--no-learning`.
+- **Confidence intervals** (95 %, paired bootstrap, `EVAL_BOOTSTRAP` resamples): the documents are resampled with
+  replacement and every mode is measured on the same resample, so the interval of a difference between modes
+  says whether it could be chance (an interval that contains 0) or not.
+- **A held-out split with real runs**: `reference split [--fold 0]` writes `output\plan_fold0_train.csv` and
+  `plan_fold0_test.csv` for `run --plan`. Then `evaluate A.json --versus B.json --fold 0` compares two runs as they
+  came out (e.g. the test fold without and with learning from the train fold), with paired intervals.
+
+```powershell
+python -m udc_ai reference split                                                   # train / test plans
+python -m udc_ai run --plan output\plan_fold0_train.csv --no-learning --out output\results_train.json
+python -m udc_ai run --plan output\plan_fold0_test.csv --no-learning --out output\results_test.json
+python -m udc_ai learn output\results_train.json                                   # train -> feedback.db
+python -m udc_ai run --plan output\plan_fold0_test.csv --out output\results_test_learning.json
+python -m udc_ai evaluate output\results_test.json --versus output\results_test_learning.json --fold 0
+```
+
+Metrics (`output\metrics.json`):
+- `clase_principal_top1/top3`: the main class(es) match in suggestion 1 / in any of the 3; `main_top1/3_accepted`
+  also accepts the row's alternatives.
+- `notacion_completa_top1`: the whole notation matches (very demanding).
+- `hierarchical_precision/recall/f1`: over the chain of main classes from the root (shared ancestors / length of
+  the predicted or true chain), micro-averaged; `mean_tree_distance`: steps through the lowest common ancestor.
+- `acierto_por_nivel`: `nivel_2: 14/20` = of 20 documents whose truth reaches depth 2, 14 were right down to it.
+- `tablas_auxiliares`: per table, how many the truth had, how many were proposed and how many were right.
+- `campos`: title (similarity ≥ 0.85), year, language and type.
+
+First measurement (2026-12-02, candidates of v0.1.0, 175 documents, 5 folds; truth mostly AI-proposed):
+
+| | zero-shot | kNN | reranker |
+|---|---|---|---|
+| Main class top-1 | 5.7 % | 11.4 % | 12.0 % |
+| Main class top-3 | 7.4 % | 16.0 % | 14.3 % |
+| Hierarchical F1 | 0.50 | 0.57 | 0.57 |
+| Mean tree distance | 5.6 | 4.5 | 3.9 |
+
 ## 5. Learning from your confirmations
-Each confirmation (`review`) is stored in `data/feedback.db`: the document's embedding, the final notation and the
-candidates.
+Each confirmation is stored in `data/feedback.db`: the document's embedding, the final notation and the candidates.
+Confirmations come from the app (saving an analysed item) or from the reference: `python -m udc_ai learn
+[results.json]` turns the reference rows in `LEARN_STATES` (only `verificado` by default) into confirmations and
+retrains the reranker. Re-running replaces, never duplicates.
 - For a new document, the neighbours you already classified **vote** and re-weight the candidates, with immediate
   effect.
 - With ≥ 30 confirmations, a reranker (logistic regression) is trained automatically and learns how much each signal
@@ -336,8 +420,7 @@ candidates.
 
 **From the app**: the library server asks this local service for analyses (`python -m udc_ai serve`, or
 `scripts\run_ai.bat`; see `udc_ai/service/server.py`).
-- When a person saves an analysed item, its main UDC is taken as a confirmation, as in `review` but without
-  `gold.csv`.
+- When a person saves an analysed item, its main UDC is taken as a confirmation.
 - The analysis is kept in `data/service_cache/<sha256>.json`, so the service can learn later without reading the
   PDF again.
 - The model is loaded with the first analysis and freed after `SERVICE_IDLE_MINUTES` (15) without use.
@@ -380,7 +463,7 @@ Three more safeguards:
 1. Run `nvidia-smi` with the owner's program off, then on, and look at the memory used and the processes.
 2. Set `GPU_OTHERS_MAX_GB` between what the desktop uses alone and what it uses with the owner's program working.
 
-The current values are provisional (see `docs/TODO.md`).
+The current values are provisional until they are measured on the real PC.
 
 Only the embedding model (bge-m3) uses the GPU. OCR (Tesseract) and PDF reading always run on the CPU.
 
@@ -396,7 +479,10 @@ a fake embedder and a simulated `fitz`. They cover:
 - the validator, composition and auxiliary tables;
 - patents, names and layout-based titles;
 - feedback and the reranker;
-- `run`, `review` and `evaluate`;
+- the evaluation protocol: folds, cross-validation without leakage, hierarchical metrics (`test_protocol.py`);
+- the reference audit and the blind verification;
+- Wikidata with canned answers (no network), literature by language, the finer music rules;
+- `run` and `evaluate`;
 - the HTTP service with a fake task: queue, `/tasks`, `/health` and the routes of version 0.2;
 - the device modes with a simulated GPU (`test_devices.py`; no real GPU needed).
 

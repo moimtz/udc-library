@@ -16,7 +16,10 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 OUTPUT_DIR = BASE_DIR / "output"
-GOLD_ANSWERS = BASE_DIR / "books" / "gold" / "udc_gold.csv"   # your blind UDC answers (file, udc), used by review --blind
+BOOKS_DIR = BASE_DIR / "books"                # the test PDFs (copyrighted: never in git)
+# The reference table: the correct data and UDC of every PDF in books/, one row per file (by SHA-256).
+# It is the single source of truth for evaluation and verification (udc_ai/evaluation/reference.py).
+REFERENCE_XLSX = BASE_DIR / "reference" / "referencia.xlsx"
 SHARED_DATA = BASE_DIR.parent / "shared" / "data"   # data shared with the server and the tools
 UDC_RDF = SHARED_DATA / "udc" / "udcs-skos.rdf"   # written by the tree fusion (tools/udc_rdf_conversion)
 INDEX_DIR = DATA_DIR / "index"                # embeddings of the tree (rebuilt by themselves)
@@ -100,12 +103,35 @@ VIEW_WEIGHTS = {"front": 0.45, "toc": 0.20, "body": 0.25, "tail": 0.10,
                 # catalogue subjects (Open Library, Crossref, arXiv). Calibrated on 2026-11-24 with the gold set
                 # (12 docs with an identifier): 0.3 = the same exact hits as without subjects and +5 area levels;
                 # 0.6 pulled towards neighbouring classes (Roth -> mathematical logic).
-                "subjects": 0.30}
+                "subjects": 0.30,
+                # what Wikidata says about the authors (occupations, country, dates). Provisional: to calibrate.
+                "authors": 0.15}
 # Lookup by identifier (udc_ai/tasks/metadata/enrich.py): ISBN/DOI/arXiv -> fields, subjects, LC/Dewey and catalogue UDC.
 ENRICH_ONLINE = True        # `run --offline` turns it off
 ENRICH_CONFIDENCE = 0.9     # confidence of the fields found by identifier (wins over what the PDF gives)
 ENRICH_UDC_CATALOGS = True  # query national catalogues that carry UDC (today: the National Library of Poland)
 ENRICH_TIMEOUT = 20
+# Wikidata (udc_ai/tasks/metadata/wikidata.py): facts about the people named in the document (occupation,
+# nationality, life dates). Only the person's name is sent; the answers are cached in data/lookup_cache.json.
+#  - "authors" view: "novelist; Mexico; 1776-1827" pulls a novel towards literature even when its text says little.
+#  - literature (82...): the author's country becomes the place auxiliary, e.g. 821.134.2(720) for a Mexican novel.
+#  - music scores: the composer's country and dates go to the explanation and, if MUSIC_COMPOSER_PLACE, to the
+#    place auxiliary (to be decided by measuring: the reference uses it only for some composers).
+WIKIDATA_ENABLED = True
+WIKIDATA_MAX_PEOPLE = 2      # people looked up per document (the first authors)
+# Looking people up by NAME is unreliable: namesakes are common and the meaning of the document does not tell
+# them apart (measured: "Manuel Ponce" the composer and a researcher scored the same against a song; the James
+# Stewart who wrote the calculus book was not even among the first 30 results). So, by default, names are looked
+# up only for music scores, keeping only people with a musical occupation. The work lookup by title is precise
+# (an exact title and a creative-work kind) and its people come with it, so it runs for every document.
+#   "scores": only for scores, musical occupations only · "all": every document, the namesake closest in meaning
+#   (WIKIDATA_PERSON_MIN_SIM) · "none": never
+WIKIDATA_PEOPLE_BY_NAME = "scores"
+WIKIDATA_PERSON_MIN_SIM = 0.45
+MUSIC_OCCUPATIONS = ("composer", "musician", "pianist", "organist", "violinist", "guitarist", "conductor",
+                     "songwriter", "singer", "harpsichordist", "cellist", "music arranger", "lyricist")
+WIKIDATA_LITERATURE_PLACE = True
+MUSIC_COMPOSER_PLACE = False
 K_FLAT = 40                 # candidates from the flat search
 BEAM_WIDTH = 5              # branches kept open in the beam search
 MAX_DEPTH = 22              # max. tree depth (21, at 598.192.162) + 1; the loop ends earlier when there are no children
@@ -129,6 +155,21 @@ MIN_SUGGEST_DEPTH = 2       # do not suggest 1-digit classes (0-9): they are too
 KNN_K = 7
 KNN_MIN_SIM = 0.55
 RERANKER_MIN_EVENTS = 30    # confirmations needed to train the reranker
+KEEP_CANDIDATES = 50        # ranked candidates stored per document (_candidates): what `learn`, the reranker and
+                            # the offline evaluation (`evaluate`) can re-rank without reading the PDF again
+
+# ------------------------------------------------------------ evaluation (udc_ai/evaluation/protocol.py)
+# Each document goes to a fold by its SHA-256 (stable: adding PDFs never moves the others). In cross-validation
+# the kNN examples and the reranker of a fold come ONLY from the other folds: no document is scored with what
+# was learnt from itself. EVAL_TEST_FOLD is the held-out fold for a single train/test split and the first one
+# to verify by hand (reference verify --fold).
+EVAL_FOLDS = 5
+EVAL_TEST_FOLD = 0
+# Reference rows that count as truth: "propuesto" (filled in by an AI or a catalogue) and "verificado" (by a person).
+EVAL_STATES = ("propuesto", "verificado")
+LEARN_STATES = ("verificado",)   # `learn`: only rows checked by a person become learning examples
+# Confidence intervals: documents resampled with replacement this many times (paired bootstrap, 95 %).
+EVAL_BOOTSTRAP = 2000
 
 # Auxiliaries proposed by embeddings (experimental): minimum similarity and margin over the 2nd one.
 # common went from 0.45 to 0.60: with the real bge-m3, "-026" (sim 0.48-0.53) came out as noise. To calibrate.
