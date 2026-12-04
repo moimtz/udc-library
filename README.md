@@ -14,7 +14,7 @@ The project has four parts, each in its own folder, that talk to each other thro
 It is built for personal use and a small group of friends: one shared library, a few user accounts, and access
 only through a private Tailscale network.
 
-> **Status (December 2026, v1.0.0, first release):** the server, the app (Windows and Android, English and
+> **Status (December 2026, v1.1.0):** the server, the app (Windows and Android, English and
 > Spanish) and the AI service ("Analyze" button) work end to end. See [Project status](#project-status).
 
 ---
@@ -53,7 +53,7 @@ only through a private Tailscale network.
 - fill the fields by hand, or press **Fill automatically**. This finds a DOI, ISBN or arXiv ID in the first and last pages and queries Crossref, Open Library or arXiv;
 - or press **Analyze**: the AI service proposes the item type, the fields and three UDC notations. What you already typed is never overwritten.
 
-The **Number builder** composes a UDC number by clicking classes in the tree and the signs (`+ / : :: [ ]`), and every number is checked for syntax as you type.
+The **Number builder** composes a UDC number by clicking classes in the tree and the signs (`+ / : :: [ ]`); clicks go where the cursor is, in citation order. Under the box, every part of the number is explained, and what is not valid notation (red) or not in the UDC tables (amber) is marked. Its tree search uses the language of the Text box, opens the way to one match at a time and can be limited to some classes with a funnel. Three help windows explain searching the library, searching the tree and how UDC numbers are built, with examples drawn by the app itself.
 
 Duplicates are detected by file hash, DOI, ISBN and similar title/author/year. For each duplicate you choose *Replace*, *Keep both* or *Skip*.
 

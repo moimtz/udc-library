@@ -39,7 +39,7 @@ cannot simply `git pull`. Instead:
    .venv\Scripts\python.exe -m library_server import-udc
    ```
 5. **Start** with `schtasks /Run /TN UDCLibrary` and `schtasks /Run /TN UDCLibrary-AI`, or restart the PC.
-   From another device, `http://PC-NAME:8765/api/health` must say `"version": "1.0.0"`.
-6. **On the phones**, uninstall the old app and install 1.0.0. It is signed with a different key, and Android will
+   From another device, `http://PC-NAME:8765/api/health` must say `"version": "1.0.0"` or later.
+6. **On the phones**, uninstall the old app and install 1.0.0 or later. It is signed with a different key, and Android will
    not install it over the old one.
 7. **When everything works**, delete the old folder. The script says whether anything is left in it.

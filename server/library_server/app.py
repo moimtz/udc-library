@@ -12,7 +12,7 @@ from library_server import maintenance
 from library_server.db import init_db
 from library_server.api import ROUTERS
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 
 @asynccontextmanager
