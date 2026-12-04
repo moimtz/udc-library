@@ -29,10 +29,15 @@ InputDecoration _plain(BuildContext context, String hint) => InputDecoration.col
 
 /// The frame of a box of this screen: exactly [_height] high, the text centred in it, the name on the border.
 /// (Flutter's own outlined border drew itself only around the text, not around the whole height.)
+///
+/// The text field is only one line high: a touch anywhere else in the frame gives the cursor to [field] too.
+/// Without it, on a phone, that touch counted as outside the field (TapOutsideClosesKeyboard), took the
+/// cursor away and closed the keyboard.
 class _Box extends StatelessWidget {
   final String label;
+  final FocusNode field;
   final Widget child;
-  const _Box({required this.label, required this.child});
+  const _Box({required this.label, required this.field, required this.child});
 
   @override
   Widget build(BuildContext context) {
@@ -45,15 +50,21 @@ class _Box extends StatelessWidget {
         return OnBorderLabel(
           label: label,
           focused: focused,
-          child: Container(
-            height: _height,
-            alignment: Alignment.centerLeft,
-            padding: const EdgeInsets.only(left: 12, right: 6),
-            decoration: BoxDecoration(
-              border: Border.all(color: focused ? cs.primary : cs.outline, width: focused ? 1.6 : 1),
-              borderRadius: BorderRadius.circular(kRadius),
+          child: TextFieldTapRegion(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: field.requestFocus,
+              child: Container(
+                height: _height,
+                alignment: Alignment.centerLeft,
+                padding: const EdgeInsets.only(left: 12, right: 6),
+                decoration: BoxDecoration(
+                  border: Border.all(color: focused ? cs.primary : cs.outline, width: focused ? 1.6 : 1),
+                  borderRadius: BorderRadius.circular(kRadius),
+                ),
+                child: child,
+              ),
             ),
-            child: child,
           ),
         );
       }),
@@ -65,6 +76,9 @@ class _LoginScreenState extends State<LoginScreen> {
   late final TextEditingController _url;
   final _user = TextEditingController();
   final _pass = TextEditingController();
+  final _urlFocus = FocusNode();
+  final _userFocus = FocusNode();
+  final _passFocus = FocusNode();
   bool _busy = false;
   bool _show = false;
   String? _error;
@@ -80,6 +94,9 @@ class _LoginScreenState extends State<LoginScreen> {
     _url.dispose();
     _user.dispose();
     _pass.dispose();
+    _urlFocus.dispose();
+    _userFocus.dispose();
+    _passFocus.dispose();
     super.dispose();
   }
 
@@ -117,8 +134,10 @@ class _LoginScreenState extends State<LoginScreen> {
               const SizedBox(height: 28),
               _Box(
                 label: tr('Server address'),
+                field: _urlFocus,
                 child: TextField(
                   controller: _url,
+                  focusNode: _urlFocus,
                   style: _text,
                   keyboardType: TextInputType.url,
                   decoration: _plain(context, 'http://100.x.y.z:8765'),
@@ -127,8 +146,10 @@ class _LoginScreenState extends State<LoginScreen> {
               const SizedBox(height: _gap),
               _Box(
                 label: tr('Username'),
+                field: _userFocus,
                 child: TextField(
                   controller: _user,
+                  focusNode: _userFocus,
                   style: _text,
                   autofillHints: const [AutofillHints.username],
                   decoration: _plain(context, ''),
@@ -137,10 +158,12 @@ class _LoginScreenState extends State<LoginScreen> {
               const SizedBox(height: _gap),
               _Box(
                 label: tr('Password'),
+                field: _passFocus,
                 child: Row(children: [
                   Expanded(
                     child: TextField(
                       controller: _pass,
+                      focusNode: _passFocus,
                       style: _text,
                       obscureText: !_show,
                       onSubmitted: (_) => _submit(),

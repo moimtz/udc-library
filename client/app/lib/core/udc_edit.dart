@@ -3,11 +3,11 @@ import 'udc_notation.dart';
 /// How the Number builder changes the number when a class of the tree or a sign is clicked: at the place where the
 /// person left the cursor in the box ([c]), not always at the end.
 ///
-/// A number is made of terms (a main class with its auxiliaries) joined by signs: 2.84(085)=113.5 : 61(460).
+/// A number is made of terms (a main class with its auxiliaries) joined by signs: 622(075)=111 : 61(460).
 /// - A main class replaces the main class of the term at the cursor and keeps its auxiliaries (61(460) + 62 ->
 ///   62(460)); a special auxiliary listed under its class (62-1, 53.08) is added right after the class.
 /// - An auxiliary goes into the term at the cursor in the UDC citation order (special, general -0, place, ethnic
-///   grouping, time, form, language): 2.84=113.5 + (085) -> 2.84(085)=113.5. One of the same table next to the
+///   grouping, time, form, language): 622=111 + (075) -> 622(075)=111. One of the same table next to the
 ///   cursor, or a broader / narrower one of the same table, is replaced: (46) -> (460).
 /// - Right after a sign (an empty place), the class goes there.
 /// The cursor ends right after what was added.

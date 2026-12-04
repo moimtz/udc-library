@@ -5,15 +5,21 @@ import '../core/api.dart';
 import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
+import '../core/query.dart';
 import '../core/theme.dart';
+import 'highlight_text.dart';
 import 'rich_note.dart';
 
 /// Information window of a UDC class: scope note, application note, information note, including,
 /// examples of combination and "see also". Also used for informative nodes
 /// (e.g. "INFORMATION ON SPECIAL AUXILIARY TABLES").
 /// [note]: a line under the title about how the class is used, e.g. the range it ends ("517.2 to 517.3").
-Future<void> showUdcInfo(BuildContext context, String code, {String? note}) {
-  return showDialog<void>(context: context, builder: (_) => _UdcInfoDialog(code: code, note: note));
+/// [highlight]: the search it was opened from (the tree of the Number builder): its terms are painted in the window.
+Future<void> showUdcInfo(BuildContext context, String code, {String? note, ParsedQuery? highlight}) {
+  final patterns = [for (final t in highlight?.terms() ?? const <QueryTerm>[]) t.wordRegExp];
+  return showDialog<void>(
+      context: context,
+      builder: (_) => SearchMarks(patterns: patterns, child: _UdcInfoDialog(code: code, note: note)));
 }
 
 /// Window of a cancelled notation: when it was cancelled, its old label and the classes that replace it.
@@ -88,11 +94,12 @@ class _UdcInfoDialogState extends State<_UdcInfoDialog> {
                       padding: const EdgeInsets.fromLTRB(6, 6, 6, 2),
                       child: Text.rich(
                         TextSpan(children: [
-                          if (code.isNotEmpty)
-                            TextSpan(
-                                text: '$code  ',
-                                style: TextStyle(fontWeight: FontWeight.w700, color: cs.primary)),
-                          TextSpan(text: title),
+                          if (code.isNotEmpty) ...[
+                            WidgetSpan(
+                                alignment: PlaceholderAlignment.middle, child: InlineCode(code, fontSize: kInfoFontSize)),
+                            const TextSpan(text: '  '),
+                          ],
+                          ...markedSpans(context, title),
                         ]),
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
@@ -105,10 +112,33 @@ class _UdcInfoDialogState extends State<_UdcInfoDialog> {
               if (info != null && info.path.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(24, 0, 24, 8), // right under the title
-                  child: Text(
-                    info.path.map((p) => p.label(lang)).join(' › '),
+                  // each step opens its class
+                  child: Text.rich(
+                    TextSpan(children: [
+                      for (var i = 0; i < info.path.length; i++) ...[
+                        if (i > 0) const TextSpan(text: ' › '),
+                        WidgetSpan(
+                          alignment: PlaceholderAlignment.baseline,
+                          baseline: TextBaseline.alphabetic,
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: GestureDetector(
+                              onTap: () => _open(info.path[i].code),
+                              child: Text.rich(
+                                TextSpan(children: markedSpans(context, info.path[i].label(lang))),
+                                style: TextStyle(
+                                    fontSize: kFsSmall,
+                                    color: cs.onSurfaceVariant,
+                                    decoration: TextDecoration.underline,
+                                    decorationColor: cs.onSurfaceVariant.withValues(alpha: 0.4)),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ]),
                     style: TextStyle(fontSize: kFsSmall, color: cs.onSurfaceVariant),
-                    maxLines: 2,
+                    maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -161,7 +191,7 @@ class _UdcInfoDialogState extends State<_UdcInfoDialog> {
           if (including.isNotEmpty)
             _Section(tr('Including'), Icons.crop_square, [for (final t in including) _Para(t, _open)]),
           if (examples.isNotEmpty)
-            _Section(tr('Examples of combination'), Icons.join_inner, [for (final x in examples) _ExampleRow(x)]),
+            _Section(tr('Examples of combination'), Icons.join_inner, [for (final x in examples) _ExampleRow(x, _open)]),
           if (info.replaces.isNotEmpty || info.earlier.isNotEmpty) _moreInfo(context, info, lang),
           if (info.related.isNotEmpty)
             // tags straight on the window (no grey box), side by side
@@ -452,26 +482,33 @@ class _Para extends StatelessWidget {
   }
 }
 
-/// "◇ 330.322.014.3   Net investment"
+/// "◇ 330.322.014.3   Net investment" (the code opens its class when it is one of the tree)
 class _ExampleRow extends StatelessWidget {
   final UdcExample x;
-  const _ExampleRow(this.x);
+  final void Function(String code) onOpen;
+  const _ExampleRow(this.x, this.onOpen);
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final tree = udcTreeCode(x.code);
+    final exists = context.read<AppState>().udc.byCode.containsKey(tree);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.only(bottom: 5),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('◇ ', style: TextStyle(color: cs.onSurfaceVariant)),
         ConstrainedBox(
           constraints: const BoxConstraints(minWidth: 96),
           child: Padding(
             padding: const EdgeInsets.only(right: 12),
-            child: Text(x.code, style: TextStyle(fontWeight: FontWeight.w600, color: cs.primary)),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              widthFactor: 1,
+              child: InlineCode(x.code, onTap: exists ? () => onOpen(tree) : null),
+            ),
           ),
         ),
-        Expanded(child: Text(x.label)),
+        Expanded(child: Text.rich(TextSpan(children: markedSpans(context, x.label)))),
       ]),
     );
   }

@@ -93,7 +93,8 @@ class AppState extends ChangeNotifier {
       themeMode = ThemeMode.values.firstWhere((m) => m.name == themeName,
           orElse: () => ThemeMode.system);
       palette = paletteById(prefs.getString('palette'));
-      // up to v0.1 the language was 'udc_lang' (tree only)
+      // up to v0.1 the language was 'udc_lang' (tree only). The first time, the system's language when the app has
+      // it, else English; the person can choose another one in Settings.
       setUiLang(prefs.getString('ui_lang') ?? prefs.getString('udc_lang') ?? _systemLang());
       treeWidth = prefs.getDouble('tree_width');
       searchCollapsed = prefs.getBool('search_collapsed') ?? false;
@@ -123,6 +124,7 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// The language of the system when the app has it (es-MX -> es), else English.
   static String _systemLang() {
     final l = WidgetsBinding.instance.platformDispatcher.locale.languageCode;
     return uiLanguages.containsKey(l) ? l : 'en';
@@ -146,10 +148,14 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Back to the sign-in screen at once; the server is told in the background (with the old token), so an
+  /// unreachable server does not hold the screen for the seconds of its timeout.
   Future<void> logout() async {
-    await api.logout();
+    final old = api;
+    api = ApiClient(old.baseUrl);
     await _clearSession();
     notifyListeners();
+    unawaited(old.logout());
   }
 
   Future<void> _clearSession() async {

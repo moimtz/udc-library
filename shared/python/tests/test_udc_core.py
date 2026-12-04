@@ -83,7 +83,21 @@ class Query(unittest.TestCase):
     def test_shared_parse_cases(self):
         for case in QUERY["parse"]:
             got = query.parse(case["query"], case["exact"])
-            self.assertEqual(got, {"groups": case["groups"], "excluded": case["excluded"]}, case["query"])
+            self.assertEqual(got, case["expr"], case["query"])
+            self.assertEqual(query.describe(got), case["describe"], case["query"])
+
+    def test_logic(self):
+        e = query.parse("metallurgy AND process OR chip")
+
+        def has(*words):
+            return lambda t: t["text"] in words
+        self.assertTrue(query.evaluate(e, has("chip")))
+        self.assertTrue(query.evaluate(e, has("metallurgy", "process")))
+        self.assertFalse(query.evaluate(e, has("metallurgy")))
+        n = query.parse("-(a OR b) c")
+        self.assertTrue(query.evaluate(n, has("c")))
+        self.assertFalse(query.evaluate(n, has("a", "c")))
+        self.assertEqual([t["text"] for t in query.terms(n)], ["c"])   # the NOT terms are not painted
 
     def test_fold_keeps_the_length(self):
         for case in QUERY["fold"]:
@@ -91,12 +105,12 @@ class Query(unittest.TestCase):
             self.assertEqual(len(case["folded"]), len(case["text"]))
 
     def test_term_regex(self):
-        isbn = query.term_regex(query.parse("978-84-291-4340-9")["groups"][0][0])
+        isbn = query.term_regex(query.parse("978-84-291-4340-9")["term"])
         self.assertTrue(isbn.search("isbn 9788429143409"))
         self.assertTrue(isbn.search("978 84 291 4340 9"))
-        wild = query.term_regex(query.parse("electr*")["groups"][0][0])
+        wild = query.term_regex(query.parse("electr*")["term"])
         self.assertTrue(wild.search("electronica"))
-        whole = query.term_regex(query.parse("red", exact=True)["groups"][0][0])
+        whole = query.term_regex(query.parse("red", exact=True)["term"])
         self.assertTrue(whole.search("una red neuronal"))
         self.assertFalse(whole.search("redes"))
         self.assertIsInstance(whole, re.Pattern)

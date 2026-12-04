@@ -11,7 +11,7 @@ import '../core/tree_search.dart';
 import '../core/udc_edit.dart';
 import '../core/udc_notation.dart';
 import '../core/udc_syntax.dart';
-import 'search_panel.dart' show SearchBox;
+import 'search_panel.dart' show BoxIconButton, SearchBox;
 import 'udc_breakdown.dart';
 import 'udc_help.dart';
 import 'udc_tree_view.dart';
@@ -67,7 +67,11 @@ class _UdcBuilderState extends State<UdcBuilder> {
   TreeSearchResult _result = TreeSearchResult.empty;
   String _resultKey = '';
   String _query = ''; // the text searched: the box, a moment after the last key on a big tree
+  String _searched = ''; // the text of [_result]: a new text starts again at the first match
   Timer? _typing;
+
+  // the keys of the search (Enter, Shift+Enter, arrows) also work after clicking a chip, an arrow or the tree
+  final _keys = FocusNode(debugLabel: 'tree search');
   int _pos = 0;
   int? _chip;
 
@@ -108,6 +112,7 @@ class _UdcBuilderState extends State<UdcBuilder> {
   @override
   void dispose() {
     _typing?.cancel();
+    _keys.dispose();
     _number.dispose();
     _filter.dispose();
     _scroll.dispose();
@@ -132,10 +137,10 @@ class _UdcBuilderState extends State<UdcBuilder> {
     );
   }
 
-  /// The rules of a click are explained in the help (udc_help.dart, "How the Number builder works") and in
-  /// core/udc_edit.dart.
+  /// The rules of a click: core/udc_edit.dart.
   void _onClass(String node) {
     if (_picking) return _toggleScope(node);
+    _keys.requestFocus();
     setState(() => _selected = node);
     if (node.contains('...')) return _apply(udcInsertPattern(_number.text, _cursor, node));
     final clicked = lexUdc(node);
@@ -153,15 +158,34 @@ class _UdcBuilderState extends State<UdcBuilder> {
 
   List<String> get _walk => _result.walk(_chip);
 
-  /// Runs the search again when its text, its scope, the language or the tree changed: back to the first match.
+  /// Runs the search again when its text, its scope, the language or the tree changed. A new text starts at the
+  /// first match; a new scope (funnel) stays on the match it was on, or goes to the next one, without moving the tree.
   void _refresh(AppState s) {
     final key = '$_query\u0000${_scope.join(',')}\u0000${s.udcLang}\u0000${identityHashCode(s.udc)}';
     if (key == _resultKey) return;
     _resultKey = key;
+    final was = _walk.isEmpty ? null : _walk[_pos];
+    final sameText = _searched == _query;
+    _searched = _query;
     _result = searchTree(s.udc, _query, s.udcLang, scope: _scope);
+    if (sameText && was != null) {
+      if (_chip != null && _chip! >= _result.chips.length) _chip = null;
+      _pos = _nearIndex(s, was);
+      return;
+    }
     _chip = null;
     _searchOpen.clear();
     _goTo(s, 0);
+  }
+
+  /// Where [code] is in the walk, or the first match after it in tree order (0 when none).
+  int _nearIndex(AppState s, String code) {
+    final walk = _walk;
+    final i = walk.indexOf(code);
+    if (i >= 0) return i;
+    final ord = s.udc.byCode[code]?.ord ?? 0;
+    final next = walk.indexWhere((c) => (s.udc.byCode[c]?.ord ?? 0) > ord);
+    return next < 0 ? 0 : next;
   }
 
   /// Goes to match [i] of the walk: opens the way to it (the ways already opened stay open) and scrolls to it.
@@ -181,6 +205,7 @@ class _UdcBuilderState extends State<UdcBuilder> {
   void _step(int d) {
     final s = context.read<AppState>();
     setState(() => _goTo(s, _pos + d));
+    if (FocusManager.instance.primaryFocus?.context?.widget is! EditableText) _keys.requestFocus();
   }
 
   void _scrollTo(AppState s, String code) {
@@ -217,6 +242,7 @@ class _UdcBuilderState extends State<UdcBuilder> {
   }
 
   void _toggle(String code) => setState(() {
+        _keys.requestFocus();
         if (_open.contains(code)) {
           _expanded.remove(code);
           _searchOpen.remove(code);
@@ -226,14 +252,18 @@ class _UdcBuilderState extends State<UdcBuilder> {
       });
 
   void _toggleScope(String code) => setState(() {
+        _keys.requestFocus();
         if (!_scope.remove(code)) _scope.add(code);
       });
 
+  /// A chip: walk only its matches (from the match the walk is on, if it is one of them); again = all.
   void _chooseChip(int? k) {
     final s = context.read<AppState>();
+    _keys.requestFocus();
     setState(() {
+      final was = _walk.isEmpty ? null : _walk[_pos];
       _chip = _chip == k ? null : k;
-      _goTo(s, 0);
+      _goTo(s, was == null ? 0 : _nearIndex(s, was));
     });
   }
 
@@ -306,18 +336,27 @@ class _UdcBuilderState extends State<UdcBuilder> {
         : {for (final c in _result.order) if (!_result.hits[c]!.chips.contains(_chip)) c};
 
     // the search box with the funnel (and the classes it is limited to), then "x of N" and the arrows
+    // "x of N" and the arrows, on one line, centred on each other
+    final walker = MatchWalker(pos: _pos, total: walk.length, onStep: _step);
+    // one chip per alternative of the ORs, left to right in as many lines as needed
+    final chips = Wrap(spacing: 6, runSpacing: 4, children: [
+      TermChip(label: tr('All'), count: _result.order.length, on: _chip == null, onTap: () => _chooseChip(null)),
+      for (var k = 0; k < _result.chips.length; k++)
+        TermChip(label: _result.chips[k], count: _result.chipCounts[k], on: _chip == k, onTap: () => _chooseChip(k)),
+    ]);
     final searchRow = LayoutBuilder(builder: (context, c) {
       final box = SearchBox(
         controller: _filter,
         height: h,
         hints: [
-          tr('words in any order · "an exact phrase" · water | energy · -exclude · electr* · 61 · 821.134.2(720)')
+          tr('whole words · chemist* (and endings) · "a phrase" · a OR b · -exclude · (a OR b) c · 61 · '
+              '821.134.2(720)')
         ],
         onSubmitted: () {},
         onKey: _onSearchKey,
         trailing: [
-          if (_scope.isNotEmpty) _ScopeLabel(scope: _scope.toList(), maxWidth: c.maxWidth / 3, onClear: _clearScope),
-          SmallIconButton(
+          if (_scope.isNotEmpty) ScopeLabel(scope: _scope.toList(), maxWidth: c.maxWidth / 3, onClear: _clearScope),
+          BoxIconButton(
             icon: _picking ? Icons.filter_alt : Icons.filter_alt_outlined,
             color: _picking || _scope.isNotEmpty ? cs.primary : null,
             tooltip: _picking ? tr('Done choosing classes') : tr('Search only inside classes you choose'),
@@ -325,29 +364,14 @@ class _UdcBuilderState extends State<UdcBuilder> {
           ),
         ],
       );
-      return Row(children: [
-        Expanded(child: box),
-        if (searching) ...[
-          const SizedBox(width: 6),
-          Text(
-            walk.isEmpty ? tr('No matches') : tr('{x} of {n}', {'x': _pos + 1, 'n': walk.length}),
-            style: TextStyle(fontSize: kFsSmall, color: cs.onSurfaceVariant),
-          ),
-          SmallIconButton(
-              icon: Icons.keyboard_arrow_up,
-              tooltip: tr('Previous match (Shift+Enter)'),
-              onPressed: walk.isEmpty ? null : () => _step(-1)),
-          SmallIconButton(
-              icon: Icons.keyboard_arrow_down,
-              tooltip: tr('Next match (Enter)'),
-              onPressed: walk.isEmpty ? null : () => _step(1)),
-        ],
-      ]);
+      // on a phone "x of N" and the arrows go to the line of the chips (right), so the box keeps its width
+      return phone ? box : Row(children: [Expanded(child: box), if (searching) walker]);
     });
 
     return Column(children: [
       PaneHeader(icon: Icons.construction_outlined, title: tr('Number builder'), actions: [
-        SmallIconButton(icon: Icons.help_outline, tooltip: tr('Help'), onPressed: () => showUdcHelp(context)),
+        SmallIconButton(
+            icon: Icons.help_outline, tooltip: tr('Help'), onPressed: () => showHelp(context, HelpTopic.treeSearch)),
         SmallIconButton(icon: Icons.close, tooltip: tr('Close'), onPressed: () => Navigator.pop(context)),
       ]),
       Padding(
@@ -388,23 +412,25 @@ class _UdcBuilderState extends State<UdcBuilder> {
               child: Text(tr('Click the classes to search in (again to remove one). Press the funnel to finish.'),
                   style: TextStyle(fontSize: kFsSmall, color: cs.primary, fontStyle: FontStyle.italic)),
             ),
-          if (_result.chips.isNotEmpty)
+          if (phone && searching)
+            // phone: the chips from the left, "x of N" and the arrows on the right of their first line
             Padding(
               padding: const EdgeInsets.only(top: 5),
-              child: Wrap(spacing: 6, runSpacing: 4, children: [
-                _TermChip(label: tr('All'), count: _result.order.length, on: _chip == null, onTap: () => _chooseChip(null)),
-                for (var k = 0; k < _result.chips.length; k++)
-                  _TermChip(
-                      label: _result.chips[k].text,
-                      count: _result.chipCounts[k],
-                      on: _chip == k,
-                      onTap: () => _chooseChip(k)),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: _result.chips.isEmpty ? const SizedBox.shrink() : chips),
+                walker,
               ]),
-            ),
+            )
+          else if (_result.chips.isNotEmpty)
+            Padding(padding: const EdgeInsets.only(top: 5), child: chips),
         ]),
       ),
       Expanded(
-        child: Container(
+        // after a click in the tree, on a chip or on an arrow, the keys of the search still work
+        child: Focus(
+          focusNode: _keys,
+          onKeyEvent: (_, e) => _onSearchKey(e) ? KeyEventResult.handled : KeyEventResult.ignored,
+          child: Container(
           color: cs.surfaceContainerLowest,
           child: UdcTreeView(
             index: s.udc,
@@ -421,6 +447,7 @@ class _UdcBuilderState extends State<UdcBuilder> {
             query: searching ? _result.query : null,
             onSelect: _onClass,
             onToggle: _toggle,
+          ),
           ),
         ),
       ),
@@ -445,11 +472,11 @@ class _UdcBuilderState extends State<UdcBuilder> {
 
 /// The classes the search is limited to, inside the search box left of the funnel: "517 · 821.134 (+2)", at most
 /// [maxWidth] wide (a third of the box), with a small x that removes them all.
-class _ScopeLabel extends StatelessWidget {
+class ScopeLabel extends StatelessWidget {
   final List<String> scope;
   final double maxWidth;
   final VoidCallback onClear;
-  const _ScopeLabel({required this.scope, required this.maxWidth, required this.onClear});
+  const ScopeLabel({super.key, required this.scope, required this.maxWidth, required this.onClear});
 
   @override
   Widget build(BuildContext context) {
@@ -499,13 +526,42 @@ class _ScopeLabel extends StatelessWidget {
   }
 }
 
+/// "x of N" and the arrows (previous, next), on one line, centred on each other.
+class MatchWalker extends StatelessWidget {
+  final int pos;
+  final int total;
+  final ValueChanged<int>? onStep; // -1 or 1
+  const MatchWalker({super.key, required this.pos, required this.total, this.onStep});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final step = total == 0 ? null : onStep;
+    return Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: [
+      const SizedBox(width: 6),
+      Text(
+        total == 0 ? tr('No matches') : tr('{x} of {n}', {'x': pos + 1, 'n': total}),
+        style: TextStyle(fontSize: kFsSmall, color: cs.onSurfaceVariant),
+      ),
+      SmallIconButton(
+          icon: Icons.keyboard_arrow_up,
+          tooltip: tr('Previous match (Shift+Enter)'),
+          onPressed: step == null ? null : () => step(-1)),
+      SmallIconButton(
+          icon: Icons.keyboard_arrow_down,
+          tooltip: tr('Next match (Enter)'),
+          onPressed: step == null ? null : () => step(1)),
+    ]);
+  }
+}
+
 /// A chip of an OR term with how many classes it matched: "mar 19". A term with no match is greyed.
-class _TermChip extends StatelessWidget {
+class TermChip extends StatelessWidget {
   final String label;
   final int count;
   final bool on;
   final VoidCallback onTap;
-  const _TermChip({required this.label, required this.count, required this.on, required this.onTap});
+  const TermChip({super.key, required this.label, required this.count, required this.on, required this.onTap});
 
   @override
   Widget build(BuildContext context) {

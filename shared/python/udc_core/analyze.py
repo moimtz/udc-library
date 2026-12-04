@@ -295,10 +295,16 @@ def _nearest(p: Piece, last_main: str, known) -> tuple[str, str]:
     its own main class: 62 + -9 -> 62-9), 'attached' (the whole special found at a broader main class: 621.3-1 ->
     62-1, which UDC intends: specials apply to every subdivision) or 'near' (a broader class)."""
     if p.kind in ("special", "view") and last_main:
-        for i, s in enumerate(_shorter(p.value)):
+        for m in _prefixes(last_main):   # the whole auxiliary, at its class or at a broader one
+            if m + p.value in known:
+                return m + p.value, ("exact" if m == last_main else "attached")
+        synth = _synthesis(p.value, last_main, known)
+        if synth:
+            return synth, "synthesis"
+        for s in _shorter(p.value)[1:]:   # a broader auxiliary
             for m in _prefixes(last_main):
                 if m + s in known:
-                    return m + s, ("near" if i else "exact" if m == last_main else "attached")
+                    return m + s, "near"
     if p.kind == "letters":
         return ("A/Z" if "A/Z" in known else ""), "exact"
     if p.kind == "nonudc":
@@ -306,6 +312,22 @@ def _nearest(p: Piece, last_main: str, known) -> tuple[str, str]:
     if p.value in known:
         return p.value, "exact"
     return next((c for c in _shorter(p.value) if c in known), ""), "near"
+
+
+def _synthesis(value: str, last_main: str, known) -> str:
+    """The apostrophe that combines two classes of the same base (UDC: the digits after ' are those of another class
+    without their common beginning, the class of three digits): 546.33'131 = 546.33 Sodium with 546.131 Chlorides
+    (sodium chloride). Only for an apostrophe the tree has no table for (81'342 is a special auxiliary of 81).
+    '' when it gives no class."""
+    if not value.startswith("`"):
+        return ""
+    tail = value[1:].replace(".", "")
+    stem = last_main.replace(".", "")[:3]
+    if len(stem) < 3 or not _digits(tail):
+        return ""
+    digits = stem + tail
+    code = ".".join(digits[k:k + 3] for k in range(0, len(digits), 3))
+    return code if code in known and code != last_main else ""
 
 
 def _split_special(value: str, known) -> tuple[str, str] | None:
@@ -409,6 +431,8 @@ def _one(p: Piece, last_main: str, known, cancelled) -> Part:
         part.status, part.message, part.args = MALFORMED, p.error, {"nearest": code}
     elif (how == "exact" and code) or p.kind in ("letters", "nonudc"):
         pass   # (a name in capitals or a non-UDC notation is free by design)
+    elif how == "synthesis":
+        part.args = {"with": code}   # exact: the meaning of the class it is combined with
     elif p.value in cancelled:
         _mark_cancelled(part, cancelled[p.value], known)
         if p.kind in ("special", "view") and code:

@@ -73,8 +73,9 @@ void main() {
 
     test('every query is read as in Python', () {
       for (final k in (c['parse'] as List).cast<Map<String, dynamic>>()) {
-        final got = parseQuery(k['query'] as String, exact: k['exact'] as bool).toJson();
-        expect(got, {'groups': k['groups'], 'excluded': k['excluded']}, reason: k['query'] as String);
+        final q = parseQuery(k['query'] as String, exact: k['exact'] as bool);
+        expect(q.toJson(), k['expr'], reason: k['query'] as String);
+        expect(q.describe(), k['describe'], reason: k['query'] as String);
       }
     });
 
@@ -87,20 +88,35 @@ void main() {
     });
 
     test('the patterns of the terms', () {
-      final isbn = parseQuery('978-84-291-4340-9').groups[0][0].regExp;
+      QueryTerm one(String q, {bool exact = false}) => parseQuery(q, exact: exact).terms().single;
+      final isbn = one('978-84-291-4340-9').regExp;
       expect(isbn.hasMatch('isbn 9788429143409'), isTrue);
       expect(isbn.hasMatch('978 84 291 4340 9'), isTrue);
-      final wild = parseQuery('electr*').groups[0][0].regExp;
+      final wild = one('electr*').regExp;
       expect(wild.hasMatch('electronica'), isTrue);
       expect(wild.firstMatch('electrónica')?.group(0), 'electrónica'); // * takes every letter, as Python's \w
       expect(wild.firstMatch('electr-ica')?.group(0), 'electr');
-      final whole = parseQuery('red', exact: true).groups[0][0].regExp;
+      final whole = one('red', exact: true).regExp;
       expect(whole.hasMatch('una red neuronal'), isTrue);
       expect(whole.hasMatch('redes'), isFalse);
       expect(whole.hasMatch('añored'), isFalse); // ñ is a letter (Python's \w), not a word boundary
-      final phrase = parseQuery('"redes neuronales"').groups[0][0].regExp;
+      final phrase = one('"redes neuronales"').regExp;
       expect(phrase.hasMatch('redes   neuronales'), isTrue);
-      expect(parseQuery('a.b (c) [d]').groups.map((g) => g[0].regExp.hasMatch('a.b (c) [d]')), everyElement(isTrue));
+      expect(parseQuery('a.b [d]').terms().map((t) => t.regExp.hasMatch('a.b [d]')), everyElement(isTrue));
+      // whole words (the tree): chemist is not chemistry; chemist* is
+      expect(one('chemist').wordRegExp.hasMatch('chemistry'), isFalse);
+      expect(one('chemist').wordRegExp.hasMatch('the chemist'), isTrue);
+      expect(one('chemist*').wordRegExp.hasMatch('chemistry'), isTrue);
+      expect(one('quimica').wordRegExp.hasMatch(foldText('Química analítica')), isTrue);
+    });
+
+    test('the logic: NOT, then AND, then OR', () {
+      bool has(String q, Set<String> words) => parseQuery(q).evaluate((t) => words.contains(t.text));
+      expect(has('metallurgy AND process OR chip', {'chip'}), isTrue);
+      expect(has('metallurgy AND process OR chip', {'metallurgy'}), isFalse);
+      expect(has('metallurgy (process OR chip)', {'metallurgy', 'chip'}), isTrue);
+      expect(has('-(a OR b) c', {'a', 'c'}), isFalse);
+      expect(parseQuery('a b OR c').alternatives.map((x) => x.describe()), ['a b', 'c']);
     });
   });
 }

@@ -4,11 +4,13 @@ Text box (smart_text_matcher)
     Free search (default), always ignoring case and accents:
       words          every word must appear (in any field chosen), in any order: `redes neuronales`
       "a phrase"     the words together, in this order
-      a | b          either of them (also `a OR b`)
+      a OR b         either of them (also `a | b`)
       a AND b        both (the same as `a b`; also `a & b`)
+      ( )            grouping; without them AND goes before OR: `a b OR c` = (a AND b) OR c
       978-84-...     ISBN, ISSN and other long numbers match with or without hyphens or spaces
-      -word          items with that word are left out
+      -word          items with that word are left out (also -"a phrase", -(a OR b))
       *  ?           wildcards: `electr*` = electr + any letters, `organi?ation` = one character
+    A term matches anywhere in a field ("red" also finds "redes"); the language is udc_core/query.py's.
     Exact search: the whole text is one phrase that must appear as whole words (wildcards still work).
 
 UDC box (udc_filter)
@@ -28,39 +30,39 @@ from udc_core.query import fold
 
 
 # ------------------------------------------------------------------------------------------------ text
-def parse_text_query(text: str, exact: bool) -> tuple[list[list[re.Pattern]], list[re.Pattern]]:
-    """(groups, excluded): an item matches when each group has one pattern that matches and no excluded one
-    does. A group with several patterns comes from `a | b`. The language is udc_core/query.py's."""
-    parsed = query.parse(text, exact)
-    return ([[query.term_regex(t) for t in g] for g in parsed["groups"]],
-            [query.term_regex(t) for t in parsed["excluded"]])
-
-
-def smart_text_matcher(query: str, exact: bool = False):
-    """match(fields: {code: text}) -> {code: spans} when the item matches, else None. Offsets refer to the
-    original text (fold keeps the length)."""
-    groups, excluded = parse_text_query(query, exact)
-    if not groups and not excluded:
+def smart_text_matcher(text: str, exact: bool = False):
+    """match(fields: {code: text}) -> {code: spans} when the item matches, else None. The language is
+    udc_core/query.py's (AND, OR, -, parentheses, phrases, wildcards); a term matches anywhere in a field. The spans
+    are those of the terms that are not under a NOT; offsets refer to the original text (fold keeps the length)."""
+    expr = query.parse(text, exact)
+    if expr is None:
         return None
+    regex = {id(t): query.term_regex(t) for t in query.terms(expr, positive=False)}
+    shown = {id(t) for t in query.terms(expr)}
 
     def match(fields: dict[str, str]):
         folded = {k: fold(v) for k, v in fields.items() if v}
-        for rx in excluded:
-            if any(rx.search(t) for t in folded.values()):
-                return None
+        found: dict[int, dict[str, list[list[int]]]] = {}   # term -> field -> spans
+
+        def test(t: dict) -> bool:
+            if id(t) not in found:
+                rx = regex[id(t)]
+                found[id(t)] = {k: [[m.start(), m.end()] for m in rx.finditer(v) if m.end() > m.start()][:100]
+                                for k, v in folded.items()}
+                found[id(t)] = {k: v for k, v in found[id(t)].items() if v}
+            return bool(found[id(t)])
+
+        if not query.evaluate(expr, test):
+            return None
+        for t in query.terms(expr):   # every term shown, also those the evaluation did not need (a OR b)
+            test(t)
         hits: dict[str, list[list[int]]] = {}
-        for group in groups:
-            found = False
-            for rx in group:
-                for k, t in folded.items():
-                    for m in rx.finditer(t):
-                        if m.end() > m.start():
-                            found = True
-                            spans = hits.setdefault(k, [])
-                            if len(spans) < 100:
-                                spans.append([m.start(), m.end()])
-            if not found:
-                return None
+        for tid, by_field in found.items():
+            if tid in shown:
+                for k, spans in by_field.items():
+                    room = 100 - len(hits.get(k, []))
+                    if room > 0:
+                        hits.setdefault(k, []).extend(spans[:room])
         return hits
 
     return match

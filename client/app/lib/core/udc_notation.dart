@@ -396,10 +396,15 @@ List<String> _shorterCodes(String text) {
 /// (code, how): how = exact, attached (the whole special at a broader main class: 621.3-1 -> 62-1) or near.
 (String, String) _nearestCode(UdcPiece p, String lastMain, bool Function(String) known) {
   if ((p.kind == 'special' || p.kind == 'view') && lastMain.isNotEmpty) {
-    final shorter = _shorterCodes(p.value);
-    for (var i = 0; i < shorter.length; i++) {
+    for (final m in _prefixes(lastMain)) {
+      // the whole auxiliary, at its class or at a broader one
+      if (known(m + p.value)) return (m + p.value, m == lastMain ? 'exact' : 'attached');
+    }
+    final synth = _synthesis(p.value, lastMain, known);
+    if (synth.isNotEmpty) return (synth, 'synthesis');
+    for (final s in _shorterCodes(p.value).skip(1)) {
       for (final m in _prefixes(lastMain)) {
-        if (known(m + shorter[i])) return (m + shorter[i], i > 0 ? 'near' : m == lastMain ? 'exact' : 'attached');
+        if (known(m + s)) return (m + s, 'near'); // a broader auxiliary
       }
     }
   }
@@ -407,6 +412,20 @@ List<String> _shorterCodes(String text) {
   if (p.kind == 'nonudc') return (known('*') ? '*' : '', 'exact');
   if (known(p.value)) return (p.value, 'exact');
   return (_shorterCodes(p.value).where(known).firstOrNull ?? '', 'near');
+}
+
+/// The apostrophe that combines two classes of the same base: the digits after ' are those of another class without
+/// their common beginning, the class of three digits (546.33'131 = 546.33 Sodium with 546.131 Chlorides). Only for an
+/// apostrophe the tree has no table for (81'342 is a special auxiliary of 81). '' when it gives no class.
+String _synthesis(String value, String lastMain, bool Function(String) known) {
+  if (!value.startsWith('`')) return '';
+  final tail = value.substring(1).replaceAll('.', '');
+  final all = lastMain.replaceAll('.', '');
+  if (all.length < 3 || !_digits(tail)) return '';
+  final digits = all.substring(0, 3) + tail;
+  final code = [for (var k = 0; k < digits.length; k += 3) digits.substring(k, k + 3 > digits.length ? digits.length : k + 3)]
+      .join('.');
+  return known(code) && code != lastMain ? code : '';
 }
 
 /// Rule 3: a main number not in the tree read as main + special .0... when both are real (531.08 -> 531 + .08).
@@ -437,6 +456,8 @@ UdcAnalyzedPart _one(UdcPiece p, String lastMain, bool Function(String) known, M
       ..args = {'nearest': code};
   } else if ((how == 'exact' && code.isNotEmpty) || p.kind == 'letters' || p.kind == 'nonudc') {
     // the class itself (a name in capitals or a non-UDC notation is free by design)
+  } else if (how == 'synthesis') {
+    part.args = {'with': code}; // exact: the meaning of the class it is combined with
   } else if (cancelled.containsKey(p.value)) {
     _markCancelled(part, cancelled[p.value]!, known);
     if ((p.kind == 'special' || p.kind == 'view') && code.isNotEmpty) {

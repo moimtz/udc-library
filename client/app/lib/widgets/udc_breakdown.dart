@@ -79,6 +79,8 @@ class UdcBreakdown extends StatelessWidget {
                   ? tr('Meaning of the broader class {c}', {'c': m.code})
                   : null),
           if (m.range != null) tr('Range: {r}', {'r': m.range!}),
+          if (m.part.args['with'] != null)
+            tr('Combined with {c} {l}', {'c': m.code, 'l': s.udc.byCode[m.code]?.label(s.udcLang) ?? ''}).trim(),
         ].whereType<String>().join('\n');
         final codeColor = marked ? mark : (sign ? cs.tertiary : cs.primary);
         // a range: the classes it goes through, in faint grey, before its end (592/599: 593 ... 598)

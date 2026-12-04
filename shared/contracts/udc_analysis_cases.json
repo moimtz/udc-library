@@ -72,7 +72,14 @@
   "(0)",
   "(07)",
   "(075)",
-  "\"19\""
+  "\"19\"",
+  "546",
+  "546.3",
+  "546.33",
+  "546.13",
+  "546.131",
+  "546.22",
+  "546.226"
  ],
  "cancelled": {
   "001.38": {
@@ -1070,6 +1077,116 @@
    "nodes": [
     "94",
     "\"19\""
+   ]
+  },
+  {
+   "text": "546.33'131",
+   "about": "apostrophe synthesis: sodium (546.33) with chlorides (546.131)",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "546.33",
+     "start": 0,
+     "end": 6,
+     "code": "546.33",
+     "status": "exact"
+    },
+    {
+     "kind": "special",
+     "text": "'131",
+     "start": 6,
+     "end": 10,
+     "code": "546.131",
+     "status": "exact",
+     "value": "`131",
+     "args": {
+      "with": "546.131"
+     }
+    }
+   ],
+   "nodes": [
+    "546.33",
+    "546.131"
+   ]
+  },
+  {
+   "text": "546.33'999",
+   "about": "apostrophe that combines with no class",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "546.33",
+     "start": 0,
+     "end": 6,
+     "code": "546.33",
+     "status": "exact"
+    },
+    {
+     "kind": "special",
+     "text": "'999",
+     "start": 6,
+     "end": 10,
+     "code": "",
+     "status": "not_in_tables",
+     "value": "`999",
+     "message": "not_in_tables",
+     "args": {
+      "nearest": ""
+     }
+    }
+   ],
+   "nodes": [
+    "546.33"
+   ]
+  },
+  {
+   "text": "81'342",
+   "about": "a special auxiliary with apostrophe that the tree has with its class",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "81'342",
+     "start": 0,
+     "end": 6,
+     "code": "81`342",
+     "status": "exact",
+     "value": "81`342",
+     "composed": true
+    }
+   ],
+   "nodes": [
+    "81",
+    "81`342"
+   ]
+  },
+  {
+   "text": "004.8'342",
+   "about": "an apostrophe with no table and no class to combine with",
+   "parts": [
+    {
+     "kind": "main",
+     "text": "004.8",
+     "start": 0,
+     "end": 5,
+     "code": "004.8",
+     "status": "exact"
+    },
+    {
+     "kind": "special",
+     "text": "'342",
+     "start": 5,
+     "end": 9,
+     "code": "",
+     "status": "not_in_tables",
+     "value": "`342",
+     "message": "not_in_tables",
+     "args": {
+      "nearest": ""
+     }
+    }
+   ],
+   "nodes": [
+    "004.8"
    ]
   }
  ]

@@ -12,8 +12,10 @@ import '../core/udc_syntax.dart';
 import '../core/uploads.dart';
 import '../widgets/compact_dropdown.dart';
 import '../widgets/item_tile.dart' show UnconfirmedMark;
+import '../widgets/rich_note.dart';
 import '../widgets/udc_breakdown.dart';
 import '../widgets/udc_builder.dart';
+import '../widgets/udc_info_dialog.dart';
 
 enum AddOutcome { added, skipped, cancelAll }
 
@@ -1307,10 +1309,11 @@ class _CancelledUdcDialog extends StatelessWidget {
                   padding: const EdgeInsets.only(bottom: 14),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text.rich(TextSpan(children: [
-                      // the cancelled notation in grey, as in the tree
-                      TextSpan(
-                          text: h.component,
-                          style: const TextStyle(fontWeight: FontWeight.w700, decoration: TextDecoration.lineThrough)),
+                      // the cancelled notation struck through, as in the tree; it opens what is known of it
+                      WidgetSpan(
+                        alignment: PlaceholderAlignment.middle,
+                        child: InlineCode(h.component, struck: true, onTap: () => showCancelledInfo(context, h.component)),
+                      ),
                       TextSpan(text: '  ${tr('cancelled')} ${c.when}  '),
                       TextSpan(text: c.label),
                     ], style: TextStyle(color: cs.onSurfaceVariant, fontStyle: FontStyle.italic))),
@@ -1355,7 +1358,15 @@ class _FormUdcDialog extends StatelessWidget {
       content: SizedBox(
         width: 520,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          for (final m in messages) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(tr(m))),
+          // the notations of the messages as code, opening their class
+          for (final m in messages)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: richLine(context, tr(m),
+                  style: const TextStyle(fontSize: kFsBody + 1, height: 1.4),
+                  exists: (c) => context.read<AppState>().udc.byCode.containsKey(c),
+                  onCode: (c) => showUdcInfo(context, c)),
+            ),
           Text(
               note ??
                   tr('Often one of the two was mistyped: change the item type or the UDC, or keep both if they are right.'),

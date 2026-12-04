@@ -117,12 +117,12 @@ class UdcTreeView extends StatelessWidget {
             heading: n.isHeading || n.isInfo,
             onToggle: () => onToggle(n.code),
             // headings and informative nodes are not classes: they cannot be selected
-            onInfo: n.hasInfo ? () => showUdcInfo(context, n.code) : null,
+            onInfo: n.hasInfo ? () => showUdcInfo(context, n.code, highlight: query) : null,
             onTap: () {
               if (picking && !n.isInfo && !n.isHeading) {
                 onSelect(n.code);
               } else if (n.isInfo) {
-                showUdcInfo(context, n.code);
+                showUdcInfo(context, n.code, highlight: query);
               } else if (n.isHeading || group) {
                 if (r.hasChildren) onToggle(n.code);
               } else {
@@ -143,7 +143,7 @@ class UdcTreeView extends StatelessWidget {
   List<CancelledEntry> _cancelledMatches(BuildContext context) {
     final q = query;
     if (q == null || q.isEmpty) return const [];
-    final terms = [...q.groups.expand((g) => g)];
+    final terms = q.terms();
     final s = context.watch<AppState>();
     s.ensureCancelledIndex();
     final all = s.cancelledIndex;
@@ -265,7 +265,15 @@ class _Row extends StatelessWidget {
         : (dim ? pal.highlight.withValues(alpha: 0.35) : pal.highlight);
     final h = hit;
     final codeStyle = TextStyle(fontWeight: FontWeight.w600, color: heading ? info : cs.primary);
-    final text = Text.rich(
+    final rowStyle = TextStyle(
+      fontSize: kTreeFontSize,
+      fontStyle: muted ? FontStyle.italic : null,
+      color: muted ? faint : (heading ? info : null),
+      fontWeight: heading ? FontWeight.w600 : null,
+      letterSpacing: heading ? 0.3 : null,
+    );
+    // the row: code, name and "Including" note, with the matches of [lh] / [ih] painted
+    Widget textOf(String label, List<List<int>>? lh, String including, List<List<int>>? ih) => Text.rich(
       TextSpan(children: [
         if (scoped)
           WidgetSpan(
@@ -279,7 +287,7 @@ class _Row extends StatelessWidget {
           ..._marked(code, h?.code, codeStyle, hlColor, pal.text),
           TextSpan(text: '  ', style: codeStyle),
         ],
-        if (h == null || h.label.isEmpty) ..._labelSpans(label, cs) else ..._marked(label, h.label, null, hlColor, pal.text),
+        if (lh == null || lh.isEmpty) ..._labelSpans(label, cs) else ..._marked(label, lh, null, hlColor, pal.text),
         if (including.isNotEmpty) ...[
           WidgetSpan(
             alignment: PlaceholderAlignment.middle,
@@ -290,19 +298,53 @@ class _Row extends StatelessWidget {
                   size: 10, color: h != null && h.noteOnly ? hlColor : info),
             ),
           ),
-          ..._marked(including, h?.including, TextStyle(color: info), hlColor, pal.text),
+          ..._marked(including, ih, TextStyle(color: info), hlColor, pal.text),
         ],
       ]),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        fontSize: kTreeFontSize,
-        fontStyle: muted ? FontStyle.italic : null,
-        color: muted ? faint : (heading ? info : null),
-        fontWeight: heading ? FontWeight.w600 : null,
-        letterSpacing: heading ? 0.3 : null,
-      ),
+      style: rowStyle,
     );
+
+    // The current match never hides behind the "...": when it falls beyond the room of the row, the row shows the
+    // name as usual until almost the end, then "…" and the word found, right before the (i):
+    //     341.67  Disarmament. Permanent, durable peace. Limitation of… chemical
+    // A match in the "Including" note: the name until almost the end, the square, "…" and the word. The tooltip
+    // keeps the whole text.
+    Widget textFor(double room) {
+      final normal = textOf(label, h?.label, including, h?.including);
+      if (!current || h == null || (h.label.isEmpty && h.including.isEmpty)) return normal;
+      final base = DefaultTextStyle.of(context).style.merge(rowStyle);
+      final scaler = MediaQuery.textScalerOf(context);
+      double w(String t, [TextStyle? st]) => (TextPainter(
+              text: TextSpan(text: t, style: st == null ? base : base.merge(st)),
+              textDirection: TextDirection.ltr,
+              textScaler: scaler)
+            ..layout())
+          .width;
+      final before = (scoped ? 16 : 0) + (code.isEmpty ? 0 : w('$code  ', codeStyle));
+      List<int> first(List<List<int>> spans) => ([...spans]..sort((a, b) => a[0].compareTo(b[0]))).first;
+      final inLabel = h.label.isNotEmpty;
+      final m = first(inLabel ? h.label : h.including);
+      final source = inLabel ? label : including;
+      final fits = inLabel
+          ? before + w(label.substring(0, m[1])) <= room
+          : before + w(label) + 20 + w(including.substring(0, m[1])) <= room;
+      if (fits) return normal;
+      final word = source.substring(m[0], _wordEnd(source, m[1]));
+      // the room left for the name: the row minus the code, the word and its "… " (and the square of a note)
+      final tail = w('… $word') + (inLabel ? 0 : 20 + w('…')) + 6;
+      final prefix = _fitting(label, room - before - tail, w);
+      if (inLabel) {
+        final shown = '$prefix… $word';
+        return textOf(shown, [
+          [prefix.length + 2, prefix.length + 2 + (m[1] - m[0])]
+        ], '', null);
+      }
+      return textOf('$prefix…', null, '… $word', [
+        [2, 2 + (m[1] - m[0])]
+      ]);
+    }
 
     // full name on hover (long press on a phone), for names cut by a narrow pane
     final tip = [
@@ -345,10 +387,8 @@ class _Row extends StatelessWidget {
           ),
           const SizedBox(width: 4),
           Expanded(
-            child: Tooltip(
-              message: tip,
-              preferBelow: false,
-              child: text,
+            child: LayoutBuilder(
+              builder: (context, c) => Tooltip(message: tip, preferBelow: false, child: textFor(c.maxWidth)),
             ),
           ),
           if (onInfo != null)
@@ -370,6 +410,35 @@ class _Row extends StatelessWidget {
 final _tableRe = RegExp(
     r'^((?:Table|Tabla|Tableau|Tabelle|Tabella|Tabela|Tabel|Tabulka|Tablica|Taulukko)\s+\d+[a-z]?)\s*[-–—]\s*',
     caseSensitive: false);
+
+/// The end of the word that ends at or after [end] (the whole word around a match: "chemi" -> "chemical").
+int _wordEnd(String text, int end) {
+  var e = end;
+  while (e < text.length && _wordChar.hasMatch(text[e])) {
+    e++;
+  }
+  return e;
+}
+
+final _wordChar = RegExp(r'[\p{L}\p{N}_]', unicode: true);
+
+/// The longest start of [text] (cut at a word, no trailing spaces or commas) that is at most [room] wide.
+String _fitting(String text, double room, double Function(String) width) {
+  if (room <= 0) return '';
+  var lo = 0, hi = text.length;
+  while (lo < hi) {
+    final mid = (lo + hi + 1) ~/ 2;
+    if (width(text.substring(0, mid)) <= room) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  if (lo == text.length) return text;
+  final space = text.lastIndexOf(' ', lo);
+  final cut = space > lo ~/ 2 ? space : lo; // at a word when it does not lose too much
+  return text.substring(0, cut).replaceAll(RegExp(r'[\s,;:.]+$'), '');
+}
 
 /// [text] with the [spans] of a search match on a [bg] background.
 List<InlineSpan> _marked(String text, List<List<int>>? spans, TextStyle? style, Color bg, Color fg) {

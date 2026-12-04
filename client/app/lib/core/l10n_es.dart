@@ -155,7 +155,11 @@ const es = <String, String>{
   'Now click the class to add': 'Ahora haz clic en la clase que quieres añadir',
   'Find in the tree (number or name)': 'Buscar en el árbol (número o nombre)',
   'Meaning of the broader class {c}': 'Significado de la clase más amplia {c}',
-  'How to build and search UDC numbers': 'Cómo construir y buscar números CDU',
+  'Searching the library': 'Buscar en la biblioteca',
+  'Searching the tree': 'Buscar en el árbol',
+  'UDC numbers': 'Números CDU',
+  'Example': 'Ejemplo',
+  'Examples': 'Ejemplos',
   'Addition (coordination)': 'Adición (coordinación)',
   'Consecutive extension': 'Extensión consecutiva',
   'Simple relation': 'Relación simple',
@@ -172,10 +176,12 @@ const es = <String, String>{
   'non-UDC notation': 'notación ajena a la CDU',
   '{a} to {b}': 'de {a} a {b}',
   'Range: {r}': 'Rango: {r}',
+  'Combined with {c} {l}': 'Combinado con {c} {l}',
   '... and {n} more': '... y {n} más',
   'Remove the part at the cursor': 'Quitar la parte del cursor',
-  'words in any order · "an exact phrase" · water | energy · -exclude · electr* · 61 · 821.134.2(720)':
-      'palabras en cualquier orden · "una frase exacta" · agua | energía · -excluir · electr* · 61 · 821.134.2(720)',
+  'whole words · chemist* (and endings) · "a phrase" · a OR b · -exclude · (a OR b) c · 61 · 821.134.2(720)':
+      'palabras enteras · quími* (y terminaciones) · "una frase" · a OR b · -excluir · (a OR b) c · 61 · '
+          '821.134.2(720)',
   'Done choosing classes': 'Terminar de elegir clases',
   'Search only inside classes you choose': 'Buscar solo dentro de las clases que elijas',
   'No matches': 'Sin coincidencias',
