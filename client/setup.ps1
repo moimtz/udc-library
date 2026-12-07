@@ -129,6 +129,46 @@ if (Test-Path $main) {
     Set-Content $main $cpp -Encoding UTF8
 }
 
+# Windows: paste from the clipboard history (Win+V, Windows 11). It pastes by sending Ctrl+V without the scan codes
+# of the keys; Flutter then does not see Ctrl and nothing is pasted (flutter/flutter#143997, still open). The
+# Flutter view's window is subclassed so that a key message without a scan code gets it before Flutter reads it.
+$fw = Join-Path $build "windows\runner\flutter_window.cpp"
+if (Test-Path $fw) {
+    $cpp = Get-Content $fw -Raw
+    if ($cpp -notmatch "FillScanCodes") {
+        $helper = @'
+#include "flutter/generated_plugin_registrant.h"
+
+#include <commctrl.h>
+#pragma comment(lib, "comctl32.lib")
+
+namespace {
+
+// Win+V (clipboard history) sends Ctrl+V with no scan codes: fill them in, so Flutter sees Ctrl (flutter#143997).
+LRESULT CALLBACK FillScanCodes(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR) {
+  switch (message) {
+    case WM_KEYDOWN:
+    case WM_KEYUP:
+    case WM_SYSKEYDOWN:
+    case WM_SYSKEYUP:
+      if (((lparam >> 16) & 0xFF) == 0) {
+        const UINT scan = MapVirtualKey(static_cast<UINT>(wparam), MAPVK_VK_TO_VSC);
+        if (scan != 0) lparam |= static_cast<LPARAM>(scan & 0xFF) << 16;
+      }
+      break;
+  }
+  return DefSubclassProc(hwnd, message, wparam, lparam);
+}
+
+}  // namespace
+'@
+        $cpp = $cpp.Replace('#include "flutter/generated_plugin_registrant.h"', $helper.Replace("`r`n", "`n"))
+        $view = 'SetChildContent(flutter_controller_->view()->GetNativeWindow());'
+        $cpp = $cpp.Replace($view, $view + "`n  SetWindowSubclass(flutter_controller_->view()->GetNativeWindow(), FillScanCodes, 1, 0);")
+        Set-Content $fw $cpp -Encoding UTF8
+    }
+}
+
 Push-Location $build
 flutter pub get
 # the app icon (Windows .ico and Android launcher icons) from assets\icon (drawn by app\tool\make_icon.dart)
