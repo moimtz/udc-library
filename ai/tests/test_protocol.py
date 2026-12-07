@@ -377,5 +377,17 @@ class TestMusicRules(unittest.TestCase):
             self.assertFalse([m for lv, m in validate(c) if lv == "error"], c)
 
 
+class TestTruncateBaseline(unittest.TestCase):
+    def test_cut_to_a_depth_of_the_tree(self):
+        tree = Tree.load(RDF)
+        runs = [{"sha1": "a", "classification": {"suggestions": [
+            {"udc": "330.322.014.3(075.8)=111"}, {"udc": "94"}, {"udc": "999.9"}]}}]
+        cut = P.truncate(runs, tree, 3)
+        self.assertEqual([s["udc"] for s in cut[0]["classification"]["suggestions"]],
+                         ["330.322", "94", "999.9"])        # shallower codes and codes outside the tree stay
+        self.assertEqual(runs[0]["classification"]["suggestions"][0]["udc"], "330.322.014.3(075.8)=111")
+        self.assertEqual(P.truncate(runs, tree, 1)[0]["classification"]["suggestions"][0]["udc"], "3")
+
+
 if __name__ == "__main__":
     unittest.main()

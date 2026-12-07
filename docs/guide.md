@@ -352,7 +352,8 @@ folder. There are three steps, and you review the plan before loading.
    cd C:\udc-library\ai
    .venv\Scripts\python.exe -m udc_ai run C:\Import --ocr --resume --out C:\Import\results.json
    ```
-   If the AI service is running, stop it first, so the model is not loaded twice.
+   If the AI service is running, stop it first, so the model is not loaded twice. Run it on the server PC: it also
+   leaves there what the AI needs to learn from each PDF later (see step 4).
 2. **Plan**. This step writes nothing to the database:
    ```
    cd C:\udc-library\server
@@ -370,6 +371,9 @@ folder. There are three steps, and you review the plan before loading.
    - The items get the tag `import YYYY-MM-DD` and, when something was doubtful, `to review`.
    - It writes `import_report_<date>.csv` with what it loaded, what it skipped and why.
    - It can be run again: a file already in the library is never added twice.
+4. **Confirm in the app.** The imported UDC numbers are suggestions, not confirmed (the app marks them). Search by
+   the tag `import YYYY-MM-DD` (or `to review`), open each item, check or correct its UDC and save: from then on it
+   is confirmed, and the AI learns from it. The import alone teaches the AI nothing.
 
 ---
 

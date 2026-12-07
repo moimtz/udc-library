@@ -305,6 +305,22 @@ def ci_table(ci: dict) -> list[tuple[str, ...]]:
     return rows
 
 
+def truncate(results: list[dict], tree, depth: int) -> list[dict]:
+    """A baseline with no learning: each suggestion cut down to the main class at `depth` levels of the tree
+    (6 > 61 > 612 > 612.7 > 612.76 ...: depth 3 turns 612.761 into 612). It answers "would a less specific
+    answer alone do as well as learning?". Only the first main class is kept, so the auxiliaries are not
+    compared; codes outside the tree stay as they are. `results` is not changed."""
+    from udc_ai.evaluation.evaluate import _chain
+    out = copy.deepcopy(results)
+    for r in out:
+        for s in r["classification"]["suggestions"]:
+            main = (components(s["udc"]).get("main") or [""])[0]
+            chain = _chain(tree, main)
+            if chain:
+                s["udc"] = chain[min(depth, len(chain)) - 1]
+    return out
+
+
 def load_results(paths) -> list[dict]:
     """One or more results.json; a document present in several keeps the LAST one (newer runs win)."""
     import json

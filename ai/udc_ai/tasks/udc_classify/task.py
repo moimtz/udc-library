@@ -84,16 +84,26 @@ def _analyze_copy(path: Path, clf) -> dict:
         pdf = _read_with_ocr(path)              # OCR solo cuando hace falta
     args = SimpleNamespace(ocr=pdf.ocr_used, ner=False, offline=False, verify=False, llm=False)
     rec = process(path, clf, args, pdf=pdf)
-    sha256 = _sha256(path)
+    sha256 = write_cache(rec, _sha256(path), path.name)
     cl = rec["classification"]
-    cache = {"sha1": rec["sha1"], "sha256": sha256, "file": path.name,
+    cl.pop("_doc_embedding", None)          # the server does not need them: they stay in the cache
+    cl.pop("_candidates", None)
+    rec["sha256"] = sha256
+    return rec
+
+
+def write_cache(rec: dict, sha256: str, file: str) -> str:
+    """What `learn` needs of an analysed PDF (its embedding and candidates), under data/service_cache/<sha256>.json.
+    The service writes it when the app analyses a PDF; `run` writes it too, so a PDF classified from the console
+    (bulk import) is learnt from when a person later confirms its UDC in the app. `rec` is not changed."""
+    cl = rec["classification"]
+    cache = {"sha1": rec["sha1"], "sha256": sha256, "file": file,
              "title": rec["fields"].get("title", {}).get("value", ""),
-             "emb": cl.pop("_doc_embedding", None), "candidates": cl.pop("_candidates", []),
+             "emb": cl.get("_doc_embedding"), "candidates": cl.get("_candidates", []),
              "suggested": [s["udc"] for s in cl.get("suggestions", [])], "ts": time.time()}
     config.SERVICE_CACHE.mkdir(parents=True, exist_ok=True)
     (config.SERVICE_CACHE / f"{sha256}.json").write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
-    rec["sha256"] = sha256
-    return rec
+    return sha256
 
 
 def _learn(p: dict, tree, fb, clf) -> dict:

@@ -228,9 +228,13 @@ def cmd_run(a):
     if not files:
         sys.exit("No hay PDF: indica carpetas/archivos o --plan output\\sample_plan.csv")
     files = files[: a.limit or None]
+    from udc_ai.tasks.udc_classify.task import _sha256, write_cache
     for i, p in enumerate(files, 1):
         t0 = time.time()
-        if done and file_sha1(p) in done:   # --resume: already in the output, do not read it again
+        old = done.get(file_sha1(p)) if done else None
+        if old is not None:                 # --resume: already in the output, do not read it again
+            if old["classification"].get("_doc_embedding") and not old.get("sha256"):
+                old["sha256"] = write_cache(old, _sha256(p), p.name)    # a run made before 1.2.0
             print(f"[{i}/{len(files)}] {p.name}  (already done)")
             continue
         try:
@@ -240,10 +244,15 @@ def cmd_run(a):
             continue
         if r["sha1"] in done:
             continue
+        # for learning later: when a person confirms this PDF's UDC in the app (e.g. after a bulk import)
+        r["sha256"] = write_cache(r, _sha256(p), p.name)
         results.append(r)
         top = r["classification"]["suggestions"][:1]
         print(f"[{i}/{len(files)}] {p.name}  ({time.time() - t0:.1f}s)  {r['item_type']['value']}  "
               f"{top[0]['udc'] if top else '—'}{'  ⚠ baja confianza' if r['classification']['low_confidence'] else ''}")
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
+    if results:                             # also when --resume only added the sha256 of older documents
         out_p.parent.mkdir(parents=True, exist_ok=True)
         out_p.write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"\nListo: {len(results)} documentos en {out_p}")
@@ -316,17 +325,20 @@ def cmd_evaluate(a):
     truth = P.truth_from_reference(libros, ["verificado"] if a.only_verified else None)
     learn = P.truth_from_reference(libros, [x.strip() for x in a.learn_states.split(",")]) if a.learn_states \
         else None
+    results = P.load_results(a.results)
+    if a.truncate:                          # baseline: the first run cut to a depth of the tree (see P.truncate)
+        results = P.truncate(results, tree, a.truncate)
     if a.versus:
         # two runs as they came out (e.g. the test fold without and with learning), paired on the same documents
-        names = (Path(a.results[-1]).stem, Path(a.versus).stem)
-        out = P.versus(P.load_results(a.results), P.load_results([a.versus]), truth, tree, a.fold, a.folds, names)
+        names = (Path(a.results[-1]).stem + (f"_depth{a.truncate}" if a.truncate else ""), Path(a.versus).stem)
+        out = P.versus(results, P.load_results([a.versus]), truth, tree, a.fold, a.folds, names)
         for row in P.table(out, modes=list(names)):
             print(f"{row[0]:<32}" + "".join(f"{x:>14}" for x in row[1:]))
         d = out["documents"]
         print(f"\n{d['evaluated']} documents in both runs" + (f" (fold {a.fold})" if a.fold is not None else "") +
               "; only in one: " + ", ".join(f"{k[8:]} {v}" for k, v in d.items() if k.startswith("only_in_")))
     else:
-        out = P.crossval(P.load_results(a.results), truth, tree, a.folds, a.fold, learn)
+        out = P.crossval(results, truth, tree, a.folds, a.fold, learn)
         for row in P.table(out):
             print(f"{row[0]:<32}" + "".join(f"{x:>12}" for x in row[1:]))
         print(f"\n{out['documents']['evaluated']} documents evaluated, {out['documents']['learnable']} learnable; "
@@ -454,6 +466,8 @@ def main():
     s.add_argument("--only-verified", action="store_true", help="truth = only rows verified by a person")
     s.add_argument("--learn-states", help="reference states the folds may learn from (default: the evaluated ones)")
     s.add_argument("--versus", help="another results.json: compare the two runs as they came out (paired intervals)")
+    s.add_argument("--truncate", type=int, metavar="DEPTH",
+                   help="baseline: cut the suggestions of the first run(s) to this depth of the tree (as_run only)")
     s.add_argument("--ref", default=None)
     s.add_argument("--out", default=str(config.OUTPUT_DIR / "metrics.json")); s.set_defaults(f=cmd_evaluate)
     s = sp.add_parser("reference", help="reference table reference/referencia.xlsx (see reference.py)")

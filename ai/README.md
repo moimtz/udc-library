@@ -422,7 +422,9 @@ retrains the reranker. Re-running replaces, never duplicates.
 `scripts\run_ai.bat`; see `udc_ai/service/server.py`).
 - When a person saves an analysed item, its main UDC is taken as a confirmation.
 - The analysis is kept in `data/service_cache/<sha256>.json`, so the service can learn later without reading the
-  PDF again.
+  PDF again. `run` writes it too (since 1.2.0), so the PDFs of a bulk import are learnt from when a person confirms
+  their UDC in the app. Run `run` on the PC of the service; an older `results.json` gets its entries with
+  `run ... --resume` over the same output (it reads no PDF again).
 - The model is loaded with the first analysis and freed after `SERVICE_IDLE_MINUTES` (15) without use.
   `serve --idle 0` keeps it loaded from the start.
 - To start the service with Windows (no window, log in `logs/ai.log`), use `server\scripts\install_autostart.bat`;
