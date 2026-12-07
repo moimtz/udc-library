@@ -461,6 +461,11 @@ const es = <String, String>{
   // ------------------------------------------------------------------ syntax of UDC numbers (udc_syntax.dart)
   '{m} (character {p})': '{m} (carácter {p})',
   'A digit is missing here': 'Aquí falta un dígito',
+  'Both ends of the range are the same class': 'Los dos extremos del rango son la misma clase',
+  'The end of the range is a subdivision of its start: a range goes from one class to a later one of the same list (572.02/.05)':
+      'El final del rango es una subdivisión de su inicio: un rango va de una clase a otra posterior de la misma lista (572.02/.05)',
+  'The end of the range comes before its start: a range goes from one class to a later one of the same list (572.02/.05)':
+      'El final del rango va antes que su inicio: un rango va de una clase a otra posterior de la misma lista (572.02/.05)',
   'Replace "..." with a number': 'Sustituye "..." por un número',
   'A point must be followed by digits': 'Después de un punto van dígitos',
   'The sign "{s}" must be followed by a number': 'Después del signo "{s}" va un número',

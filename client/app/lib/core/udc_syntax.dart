@@ -16,6 +16,11 @@ import 'i18n.dart';
 ///              | letters       GOE  PDF  B.anth             only after another piece (A/Z)
 ///              | non-UDC       *Fe2O3                       only after another piece
 ///
+/// A range (start/end) must go from one class to a later one of the same list: its end may not be the same class,
+/// a subdivision of its start (572.02/.024) or come before it (572.05/.02). The end written short takes the stem of
+/// the start (572.02/.05 is 572.02 to 572.05). Ranges of different levels are fine (593.5/599). Only main numbers,
+/// -... and =... are compared.
+///
 /// [checkUdcSyntax] returns null when the number is fine, or the first error: where it is and what is wrong.
 
 class UdcSyntaxError {
@@ -45,6 +50,8 @@ bool _alnum(String c) => _digit(c) || _letter(c);
 class _Parser {
   final String s;
   int i = 0;
+  final Map<int, int> byStart = {}; // the pieces read: start -> end
+  final Map<int, int> byEnd = {}; // end -> start
   _Parser(this.s);
 
   bool get atEnd => i >= s.length;
@@ -82,7 +89,10 @@ class _Parser {
           fail(start, i, tr('The sign "{s}" must be followed by a number', {'s': sign}));
         }
         if (_signs.contains(ch())) fail(i, i + 1, tr('Two signs in a row'));
+        final after = i;
         term(afterSlash: sign == '/');
+        final a0 = byEnd[start], b1 = byStart[after];
+        if (sign == '/' && a0 != null && b1 != null) checkRange(a0, start, after, b1);
       } else if (c == '[') {
         fail(i, i + 1, tr('A sign (+ / : ::) is missing before "["'));
       } else if (c == ')' || c == ']') {
@@ -113,6 +123,52 @@ class _Parser {
     if (pieces(attached: false, afterSlash: afterSlash) == 0) fail(i, i + 1, tr('A number is missing'));
   }
 
+  /// The two ends of a range: start s[a0, a1), end s[b0, b1) (see the top of this file).
+  void checkRange(int a0, int a1, int b0, int b1) {
+    final x = s.substring(a0, a1), typed = s.substring(b0, b1);
+    var y = typed;
+    String family(String t) => _digit(t[0]) ? 'main' : t[0];
+    var stem = '';
+    if ((y[0] == '.' || y[0] == '-') && (y[0] == '.' || family(x) != '-')) {
+      final k = x.lastIndexOf(y[0]);
+      if (k < 0) return;
+      stem = x.substring(0, k);
+      y = stem + y; // the end written short: 572.02/.05 -> 572.05
+    }
+    if (!const {'main', '-', '='}.contains(family(x)) || family(x) != family(y)) return;
+    String digits(String t) => t.split('').where(_digit).join();
+    final da = digits(x), db = digits(y);
+    // where digit k of the end (the whole end, stem included) is in the text; the end's start if it is in the
+    // stem or beyond the end
+    int at(int k) {
+      k -= digits(stem).length;
+      var seen = 0;
+      for (var j = 0; j < typed.length; j++) {
+        if (_digit(typed[j])) {
+          if (seen == k) return b0 + j;
+          seen++;
+        }
+      }
+      return b0;
+    }
+
+    if (da == db) fail(b0, b1, tr('Both ends of the range are the same class'));
+    if (db.startsWith(da)) {
+      // the first digit that makes it a subdivision
+      fail(at(da.length), b1,
+          tr('The end of the range is a subdivision of its start: a range goes from one class to a later one of the same list (572.02/.05)'));
+    }
+    if (da.startsWith(db) || db.compareTo(da) < 0) {
+      // the first digit that puts it before the start
+      var k = 0;
+      while (k < db.length && da[k] == db[k]) {
+        k++;
+      }
+      fail(at(k), b1,
+          tr('The end of the range comes before its start: a range goes from one class to a later one of the same list (572.02/.05)'));
+    }
+  }
+
   int pieces({required bool attached, required bool afterSlash}) {
     var n = 0;
     while (!atEnd && !'$_signs[])'.contains(ch())) {
@@ -123,6 +179,13 @@ class _Parser {
   }
 
   void piece({required bool attached, required bool afterSlash}) {
+    final start = i;
+    readPiece(attached: attached, afterSlash: afterSlash);
+    byStart[start] = i;
+    byEnd[i] = start;
+  }
+
+  void readPiece({required bool attached, required bool afterSlash}) {
     final start = i;
     final c = ch();
     final mayAttach = attached || afterSlash;

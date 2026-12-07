@@ -13,6 +13,11 @@ One pass from left to right, no backtracking: time proportional to the length of
              | letters       GOE  PDF                     only after another piece (A/Z)
              | non-UDC       *Fe2O3                       only after another piece
 
+A range (start/end) must go from one class to a later one of the same list: its end may not be the same class,
+a subdivision of its start (572.02/.024) or come before it (572.05/.02). The end written short takes the stem of
+the start (572.02/.05 is 572.02 to 572.05). Ranges of different levels are fine (593.5/599). Only main numbers,
+-... and =... are compared.
+
 check(text) returns None when the number is fine, or {start, end, message} for the first error (offsets in the
 text as given; message in English, translated by the app).
 """
@@ -43,6 +48,8 @@ class _Parser:
     def __init__(self, s: str):
         self.s = s
         self.i = 0
+        self.by_start: dict[int, int] = {}   # the pieces read: start -> end
+        self.by_end: dict[int, int] = {}     # end -> start
 
     # ------------------------------------------------------------------ helpers
     def at_end(self) -> bool:
@@ -87,7 +94,10 @@ class _Parser:
                     self.fail(start, self.i, f'The sign "{sign}" must be followed by a number')
                 if self.ch() in SIGNS:
                     self.fail(self.i, self.i + 1, "Two signs in a row")
+                after = self.i
                 self.term(after_slash=sign == "/")
+                if sign == "/" and start in self.by_end and after in self.by_start:
+                    self.check_range(self.by_end[start], start, after, self.by_start[after])
             elif c == "[":
                 self.fail(self.i, self.i + 1, 'A sign (+ / : ::) is missing before "["')
             elif c in ")]":
@@ -119,6 +129,48 @@ class _Parser:
         if self.pieces(attached=False, after_slash=after_slash) == 0:
             self.fail(self.i, self.i + 1, "A number is missing")
 
+    def check_range(self, a0: int, a1: int, b0: int, b1: int):
+        """The two ends of a range: start s[a0:a1], end s[b0:b1] (see the top of this file)."""
+        x, typed = self.s[a0:a1], self.s[b0:b1]
+        y = typed
+
+        def family(t: str) -> str:
+            return "main" if _digit(t[0]) else t[0]
+
+        stem = ""
+        if y[0] in ".-" and (y[0] == "." or family(x) != "-"):
+            k = x.rfind(y[0])
+            if k < 0:
+                return
+            stem = x[:k]
+            y = stem + y   # the end written short: 572.02/.05 -> 572.05
+        if family(x) not in ("main", "-", "=") or family(x) != family(y):
+            return
+        da = "".join(c for c in x if _digit(c))
+        db = "".join(c for c in y if _digit(c))
+
+        def at(k: int) -> int:
+            """Where digit k of the end (the whole end, stem included) is in the text; the end's start if it is in
+            the stem or beyond the end."""
+            k -= sum(1 for c in stem if _digit(c))
+            seen = 0
+            for j, c in enumerate(typed):
+                if _digit(c):
+                    if seen == k:
+                        return b0 + j
+                    seen += 1
+            return b0
+
+        if da == db:
+            self.fail(b0, b1, "Both ends of the range are the same class")
+        if db.startswith(da):   # the first digit that makes it a subdivision
+            self.fail(at(len(da)), b1, "The end of the range is a subdivision of its start: a range goes from one "
+                                       "class to a later one of the same list (572.02/.05)")
+        if da.startswith(db) or db < da:   # the first digit that puts it before the start
+            k = next((j for j in range(len(db)) if da[j] != db[j]), len(db))
+            self.fail(at(k), b1, "The end of the range comes before its start: a range goes from one class to a "
+                                 "later one of the same list (572.02/.05)")
+
     def pieces(self, attached: bool, after_slash: bool) -> int:
         n = 0
         while not self.at_end() and self.ch() not in SIGNS + "[])":
@@ -127,6 +179,12 @@ class _Parser:
         return n
 
     def piece(self, attached: bool, after_slash: bool):
+        start = self.i
+        self.read_piece(attached, after_slash)
+        self.by_start[start] = self.i
+        self.by_end[self.i] = start
+
+    def read_piece(self, attached: bool, after_slash: bool):
         s, start, c = self.s, self.i, self.ch()
         may_attach = attached or after_slash
 

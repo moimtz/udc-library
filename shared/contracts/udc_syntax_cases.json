@@ -1,5 +1,5 @@
 {
-  "about": "Test cases of the UDC syntax check. The library server and the AI service (shared/python/udc_core/syntax.py) and the app (client/app/lib/core/udc_syntax.dart) must all give these answers: their tests read this file. 'bad': [text, position of the error (0 = first character), message in English].",
+  "about": "Test cases of the UDC syntax check. The library server and the AI service (shared/python/udc_core/syntax.py) and the app (client/app/lib/core/udc_syntax.dart) must all give these answers: their tests read this file. 'bad': [text, position of the error (0 = first character), message in English]. A range must go from one class to a later one of the same list (not the same class, a subdivision of its start, or before it); ranges of different levels are fine.",
   "good": [
     "004.8",
     "004.8:61(460)=134.2",
@@ -21,7 +21,15 @@
     "622.341.1::338.124.4",
     "94(100)\"19/...\"",
     "579.852.11B.anth",
-    "-05"
+    "-05",
+    "572.02/.05",
+    "572.02/572.05",
+    "593.5/599",
+    "62-1/-8",
+    "94(4/9)",
+    "=111/=112",
+    "-032.43/.499",
+    "626/627.01"
   ],
   "bad": [
     {
@@ -103,6 +111,36 @@
       "text": "61٣",
       "start": 2,
       "message": "\"٣\" is not used in UDC numbers"
+    },
+    {
+      "text": "572.02/572.024",
+      "start": 13,
+      "message": "The end of the range is a subdivision of its start: a range goes from one class to a later one of the same list (572.02/.05)"
+    },
+    {
+      "text": "572.02/.024",
+      "start": 10,
+      "message": "The end of the range is a subdivision of its start: a range goes from one class to a later one of the same list (572.02/.05)"
+    },
+    {
+      "text": "94(460/460.1)",
+      "start": 11,
+      "message": "The end of the range is a subdivision of its start: a range goes from one class to a later one of the same list (572.02/.05)"
+    },
+    {
+      "text": "572.05/.02",
+      "start": 9,
+      "message": "The end of the range comes before its start: a range goes from one class to a later one of the same list (572.02/.05)"
+    },
+    {
+      "text": "61/6",
+      "start": 3,
+      "message": "The end of the range comes before its start: a range goes from one class to a later one of the same list (572.02/.05)"
+    },
+    {
+      "text": "61:62/62",
+      "start": 6,
+      "message": "Both ends of the range are the same class"
     }
   ],
   "list": {
