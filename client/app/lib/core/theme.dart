@@ -34,7 +34,7 @@ const kTooltipDelay = Duration(seconds: 2);
 const kButtonHeight = 28.0;
 
 /// Version shown in "About" (keep it equal to `version:` in pubspec.yaml).
-const kAppVersion = '1.1.0';
+const kAppVersion = '1.2.0';
 
 /// Results: space between "n selected" and the thin bar that separates it from the selection buttons.
 const kSelectionBarGap = 16.0;
