@@ -764,6 +764,31 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('narrow results: the chips above the selection buttons, a thin line between them', (t) async {
+    await setSize(t, const Size(800, 700)); // halves (Android): the results pane is too narrow for the buttons inline
+    final s = await makeState();
+    s.api = _ChipsApi();
+    await t.pumpWidget(app(s, const HomeScreen()));
+    s.searchController.text = 'neural OR medicine';
+    s.submitSearch();
+    await t.pump();
+    await t.pump();
+    s.toggleSelected(s.results.first.id);
+    await t.pump();
+    final chip = t.getRect(find.textContaining('All  3', findRichText: true));
+    final line = t.getRect(find.byType(Divider).first);
+    final button = t.getRect(find.text('Keep offline'));
+    expect(chip.bottom, lessThan(line.top));
+    expect(line.bottom, lessThan(button.top));
+    // kResultsLineWidth of the whole results pane (the header padding included), centered on it
+    final pane = t.getRect(find.ancestor(
+        of: find.byType(Divider).first,
+        matching: find.byWidgetPredicate((w) => w is Padding && w.padding == const EdgeInsets.fromLTRB(16, 6, 10, 4))));
+    expect(line.width, closeTo(pane.width * kResultsLineWidth, 1));
+    expect(line.left - pane.left, closeTo(pane.right - line.right, 1));
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('number builder: groups such as "+, /" cannot be chosen', (t) async {
     await setSize(t, const Size(1200, 900));
     final s = await makeState();

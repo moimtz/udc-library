@@ -374,6 +374,7 @@ class _ResultsPane extends StatelessWidget {
     final n = s.selectedIds.length;
     final shown = s.shownResults;
     final all = shown.isNotEmpty && n == shown.length;
+    final chips = s.hasTextChips && !s.loading;
 
     return Column(children: [
       if (s.offline)
@@ -389,7 +390,7 @@ class _ResultsPane extends StatelessWidget {
         ),
       Padding(
         // 16 = card margin + card padding: the check box lines up with the check boxes of the cards
-        padding: const EdgeInsets.fromLTRB(16, 6, 10, 4),
+        padding: _headerPadding,
         child: LayoutBuilder(builder: (context, c) {
           final selected = tr('{n} selected', {'n': n});
           // the buttons go on the line of "n selected" when they fit (with room for the bar); if not, below
@@ -436,15 +437,19 @@ class _ResultsPane extends StatelessWidget {
                   const Spacer(),
               ],
             ]),
-            if (n > 0 && !inline)
-              const Padding(
-                padding: EdgeInsets.only(top: 6),
-                child: Align(alignment: Alignment.centerRight, child: _SelectionBar(wrap: true)),
-              ),
+            // the chips of the OR; when the buttons of the selection go below (phone, narrow window), the chips
+            // come first and a thin line (kResultsLineWidth of the pane, padding included) separates them from the buttons
+            if (chips) const Padding(padding: EdgeInsets.only(top: 6), child: _TextChips()),
+            if (n > 0 && !inline) ...[
+              if (chips)
+                _PaneLine(inner: c.maxWidth)
+              else
+                const SizedBox(height: 6),
+              const Align(alignment: Alignment.centerRight, child: _SelectionBar(wrap: true)),
+            ],
           ]);
         }),
       ),
-      if (s.hasTextChips && !s.loading) const _TextChips(),
       if (s.loading) const LinearProgressIndicator(minHeight: 2) else const SizedBox(height: 2),
       Expanded(child: _results(context, s)),
     ]);
@@ -504,17 +509,14 @@ class _TextChips extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final alts = s.searchedAlternatives;
-    return Padding(
-      // the left edge of the cards' check boxes, as the line above
-      padding: const EdgeInsets.fromLTRB(16, 2, 10, 6),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: Wrap(spacing: 6, runSpacing: 4, children: [
-          TermChip(label: tr('All'), count: s.results.length, on: s.textChip == null, onTap: () => s.chooseTextChip(null)),
-          for (var k = 0; k < alts.length; k++)
-            TermChip(label: alts[k].label(), count: s.chipCount(k), on: s.textChip == k, onTap: () => s.chooseTextChip(k)),
-        ]),
-      ),
+    // from the left edge of the check boxes, as the line above
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Wrap(spacing: 6, runSpacing: 4, children: [
+        TermChip(label: tr('All'), count: s.results.length, on: s.textChip == null, onTap: () => s.chooseTextChip(null)),
+        for (var k = 0; k < alts.length; k++)
+          TermChip(label: alts[k].label(), count: s.chipCount(k), on: s.textChip == k, onTap: () => s.chooseTextChip(k)),
+      ]),
     );
   }
 }
@@ -631,5 +633,39 @@ class _SelectionBar extends StatelessWidget {
     return Row(mainAxisSize: MainAxisSize.min, children: [
       for (var i = 0; i < buttons.length; i++) ...[if (i > 0) const SizedBox(width: _gap), buttons[i]],
     ]);
+  }
+}
+
+/// The padding of the header of the results (check box, "n selected", chips, buttons).
+const _headerPadding = EdgeInsets.fromLTRB(16, 6, 10, 4);
+
+/// The part of the width of the results pane taken by the line between the chips and the selection buttons.
+const kResultsLineWidth = 0.96;
+
+/// A thin horizontal line across [widthFactor] of the whole results pane, centered on it: it reaches into the
+/// header padding ([inner] is the width inside that padding).
+class _PaneLine extends StatelessWidget {
+  static const widthFactor = kResultsLineWidth;
+  static const height = 13.0; // the space it takes; the line is in the middle
+  static const thickness = 1.0;
+  final double inner;
+  const _PaneLine({required this.inner});
+
+  @override
+  Widget build(BuildContext context) {
+    final full = inner + _headerPadding.horizontal;
+    final width = full * widthFactor;
+    return SizedBox(
+      height: height,
+      child: OverflowBox(
+        alignment: Alignment.centerLeft,
+        minWidth: width,
+        maxWidth: width,
+        child: Transform.translate(
+          offset: Offset((full - width) / 2 - _headerPadding.left, 0),
+          child: const Divider(height: height, thickness: thickness),
+        ),
+      ),
+    );
   }
 }
