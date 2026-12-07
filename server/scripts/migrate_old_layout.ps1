@@ -1,6 +1,6 @@
 <#
 Moves an installation from the old folder layout into a fresh clone of the 1.0.0 repository. Run it once, on the
-server PC.
+server PC. Steps: docs/upgrade-old-layout.md.
 
 Before 1.0.0 the server lived in biblioteca_udc\server and the AI service in udc_poc. The 1.0.0 repository starts a
 new history, so the old clone is kept aside (e.g. C:\udc-library-old) and the new one is cloned in its place.

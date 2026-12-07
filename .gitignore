@@ -9,9 +9,6 @@ ai/reference/*.xlsx
 # --- Local to-do notes, one per part (client/, server/, ai/) ---
 TODO.md
 
-# --- Local to-do notes, one per part (client/, server/, ai/) ---
-TODO.md
-
 # --- Local notes for Claude Code (folders of this PC) ---
 CLAUDE.local.md
 
