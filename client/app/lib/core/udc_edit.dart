@@ -89,10 +89,46 @@ _Term? _termAt(String t, int c) {
 
 String _bare(String s) => s.replaceAll(RegExp(r'[)"]$'), '');
 
+/// A click on node [node] of the tree, wherever the tree is (Number builder, main screen): a pattern "=...-23", a
+/// sign of the tree (":", "+") or a class.
+UdcEdit udcClickNode(String t, int c, String node) {
+  if (node.contains('...')) return udcInsertPattern(t, c, node);
+  final clicked = lexUdc(node);
+  if (clicked.isEmpty) return UdcEdit(t, _clamp(t, c));
+  if (clicked.length == 1 && clicked.first.kind == 'sign') return udcInsertSign(t, c, node);
+  return udcInsertClass(t, c, node);
+}
+
+/// The end of a range written as UDC shortens it: after "111.1/", the class 111.8 is written ".8"; after "52-1/",
+/// 52-8 is "-8". The shortest end that the lexer reads back as [code] (core/udc_notation.dart, a range end takes the
+/// stem of its start); [code] itself when there is none.
+String _rangeEnd(String t, int c, String code) {
+  final before = [for (final p in lexUdc(t)) if (p.end <= c) p];
+  if (before.length < 2 || before.last.text != '/' || before[before.length - 2].kind == 'sign') return code;
+  final from = before[before.length - 2];
+  // the term the range starts in: "52-1" for the start "-1"
+  var k = before.length - 2;
+  while (k > 0 && before[k - 1].kind != 'sign') {
+    k--;
+  }
+  final lead = t.substring(before[k].start, from.start);
+  final head = t.substring(0, c);
+  for (var i = code.length - 1; i > 0; i--) {
+    if (code[i] != '.' && code[i] != '-') continue;
+    final end = code.substring(i);
+    final read = lexUdc(head + end).last;
+    if (read.error == null && read.start == c && lead + read.value == code) return end;
+  }
+  return code;
+}
+
 UdcEdit udcInsertClass(String t, int c, String code) {
   c = _clamp(t, c);
   if (t.trim().isEmpty) return UdcEdit(code, code.length);
-  if (udcEmptySlot(t, c)) return UdcEdit(t.substring(0, c) + code + t.substring(c), c + code.length);
+  if (udcEmptySlot(t, c)) {
+    final ins = _rangeEnd(t, c, code);
+    return UdcEdit(t.substring(0, c) + ins + t.substring(c), c + ins.length);
+  }
   final term = _termAt(t, c)!;
   final clicked = lexUdc(code);
   if (clicked.isEmpty) return UdcEdit(t, c);

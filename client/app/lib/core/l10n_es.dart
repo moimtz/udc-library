@@ -22,7 +22,7 @@ const es = <String, String>{
   'More': 'Más',
   'Source': 'Fuente',
   'The app could not start.': 'La aplicación no pudo iniciar.',
-  'UDC Library': 'Biblioteca UDC',
+  'UDC Library': 'Biblioteca CDU',
   'Collapse': 'Contraer',
   'Expand': 'Desplegar',
 
@@ -498,7 +498,7 @@ const es = <String, String>{
   'Cannot reach the server. Check the address and your Tailscale connection.':
       'No se puede conectar con el servidor. Revisa la dirección y tu conexión de Tailscale.',
   'The server took too long to answer.': 'El servidor tardó demasiado en responder.',
-  'The address does not look like a UDC Library server.': 'La dirección no parece de un servidor de Biblioteca UDC.',
+  'The address does not look like a UDC Library server.': 'La dirección no parece de un servidor de Biblioteca CDU.',
   'The upload took too long. Try a smaller file or a better connection.':
       'La subida tardó demasiado. Prueba con un archivo más pequeño o una mejor conexión.',
   'The connection dropped during the upload.': 'La conexión se cortó durante la subida.',

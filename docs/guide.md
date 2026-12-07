@@ -6,6 +6,7 @@ goes from a fresh installation to everyday use.
 - The project overview is in the root [README](../README.md).
 - How it works inside: [design.md](design.md).
 - To change the code: [development.md](development.md).
+- To move an installation made before 1.0.0 (old folder layout): [upgrade-old-layout.md](upgrade-old-layout.md).
 
 ## 0. What gets installed
 
@@ -252,12 +253,17 @@ and the APK signing are in `client\README.md`.
   - "Search" with everything empty lists the whole library.
   - The fold button in the header folds the search panel; tap its title to open it again.
 - **UDC tree** (below the search panel):
-  - The [+]/[−] boxes expand and collapse. Clicking a class searches for it.
+  - The [+]/[−] boxes expand and collapse; clicking a class does not open it (only collections of subdivisions such
+    as `52-1/-8` open with a click).
+  - Clicking a class puts it in the "UDC number" box, as in the Number builder: it replaces the class at the cursor;
+    type a sign (`:`, `+`, `/`) first to add another one. With the search panel folded, the click searches at once.
   - The ⓘ icon opens the information window: notes, "Including", combination examples (`◇`) and "See also".
     "More info" lists the cancelled classes that are classified there today.
 - **Results** (on the right; on a phone they slide in from the right):
   - Click a title to open the record: cover, highlighted matches and the **UDC breakdown** (each part with its
     meaning).
+  - With `OR` in the Text box, chips above the results give each alternative and its count; a chip shows only its
+    results.
   - They can be sorted by title, author, year or date added.
   - The check boxes select several items to keep offline or move to the trash.
   - Automatic values nobody has confirmed carry ✦; its tooltip gives the source and the confidence.

@@ -79,6 +79,13 @@ void main() {
       }
     });
 
+    test('the alternatives of the ORs (the chips) are those of Python', () {
+      for (final k in (c['alternatives'] as List).cast<Map<String, dynamic>>()) {
+        final q = parseQuery(k['query'] as String, exact: k['exact'] as bool);
+        expect([for (final a in q.alternatives) a.describe()], k['alternatives'], reason: k['query'] as String);
+      }
+    });
+
     test('fold gives the same text, of the same length', () {
       for (final k in (c['fold'] as List).cast<Map<String, dynamic>>()) {
         final text = k['text'] as String;

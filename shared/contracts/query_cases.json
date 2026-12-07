@@ -1,5 +1,5 @@
 {
- "about": "Cases of the query parser (shared/python/udc_core/query.py) and of fold(). The app's port (client/app/lib/core/query.dart) must give the same answers: both tests read this file. expr: {term}, {and: [...]}, {or: [...]}, {not: e} or null; NOT before AND before OR. A term: text (folded), kind (word, phrase, number, notation), wild (has * or ?), whole (exact search). describe: the expression written back. fold keeps the length (also in UTF-16); Korean syllables and CJK compatibility ideographs stay as they are.",
+ "about": "Cases of the query parser (shared/python/udc_core/query.py) and of fold(). The app's port (client/app/lib/core/query.dart) must give the same answers: both tests read this file. expr: {term}, {and: [...]}, {or: [...]}, {not: e} or null; NOT before AND before OR. A term: text (folded), kind (word, phrase, number, notation), wild (has * or ?), whole (exact search). describe: the expression written back. fold keeps the length (also in UTF-16); Korean syllables and CJK compatibility ideographs stay as they are. alternatives: the alternatives of the ORs that are searched (one chip each), written back with describe; none without OR, none under a NOT.",
  "parse": [
   {
    "query": "redes neuronales",
@@ -674,6 +674,66 @@
     }
    },
    "describe": "a"
+  }
+ ],
+ "alternatives": [
+  {
+   "query": "redes neuronales",
+   "exact": false,
+   "alternatives": []
+  },
+  {
+   "query": "a b OR c",
+   "exact": false,
+   "alternatives": [
+    "a b",
+    "c"
+   ]
+  },
+  {
+   "query": "(metal OR chemistry) -alloy",
+   "exact": false,
+   "alternatives": [
+    "metal",
+    "chemistry"
+   ]
+  },
+  {
+   "query": "(a OR b) (c OR d)",
+   "exact": false,
+   "alternatives": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ]
+  },
+  {
+   "query": "-(a OR b) c",
+   "exact": false,
+   "alternatives": []
+  },
+  {
+   "query": "water | energía OR \"solar power\"",
+   "exact": false,
+   "alternatives": [
+    "water",
+    "energia",
+    "\"solar power\""
+   ]
+  },
+  {
+   "query": "a OR (b OR c) d",
+   "exact": false,
+   "alternatives": [
+    "a",
+    "(b OR c) d"
+   ]
+  },
+  {
+   "query": "a OR b",
+   "exact": true,
+   "alternatives": []
   }
  ],
  "fold": [

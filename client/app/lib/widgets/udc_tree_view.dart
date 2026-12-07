@@ -124,10 +124,10 @@ class UdcTreeView extends StatelessWidget {
               } else if (n.isInfo) {
                 showUdcInfo(context, n.code, highlight: query);
               } else if (n.isHeading || group) {
+                // a collection of subdivisions (52-1/-8) or a heading: a click opens or closes it
                 if (r.hasChildren) onToggle(n.code);
               } else {
-                onSelect(n.code);
-                if (r.hasChildren && !expanded.contains(n.code)) onToggle(n.code);
+                onSelect(n.code); // a class: chosen, not opened (only its [+] opens it)
               }
             },
           );

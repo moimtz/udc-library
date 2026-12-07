@@ -347,6 +347,15 @@ def test_text_search_logic(client, add_item):
     r = client.get("/api/items", params={"q": "chip OR design", "text_exact": False}).json()["items"][0]
     assert r["matches"]["title"] == [[0, 4], [5, 11]]   # both terms painted, though one was enough
 
+    # with OR, which alternatives each item matches (the chips of the app); none without OR
+    def alts(q):
+        items = client.get("/api/items", params={"q": q, "text_exact": False}).json()["items"]
+        return {i["id"]: i.get("alts") for i in items}
+
+    assert alts("metallurgy process OR chip OR copper") == {a["id"]: [0], b["id"]: [1], c["id"]: [2]}
+    assert alts("metallurgy (process OR copper)") == {a["id"]: [0], c["id"]: [1]}
+    assert alts("metallurgy") == {a["id"]: None, c["id"]: None}
+
 
 def test_search_v02(client, add_item, conn):
     """UDC box (free, exact, cancelled) and text box (words, phrase, OR, exclusion, wildcards, fields)."""

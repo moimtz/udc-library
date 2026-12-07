@@ -11,6 +11,8 @@ Text box (smart_text_matcher)
       -word          items with that word are left out (also -"a phrase", -(a OR b))
       *  ?           wildcards: `electr*` = electr + any letters, `organi?ation` = one character
     A term matches anywhere in a field ("red" also finds "redes"); the language is udc_core/query.py's.
+    With OR, each item also says which alternatives it matches (`alts`: their order in query.alternatives), so the
+    app shows one chip per alternative with its count and can list only its items.
     Exact search: the whole text is one phrase that must appear as whole words (wildcards still work).
 
 UDC box (udc_filter)
@@ -31,16 +33,19 @@ from udc_core.query import fold
 
 # ------------------------------------------------------------------------------------------------ text
 def smart_text_matcher(text: str, exact: bool = False):
-    """match(fields: {code: text}) -> {code: spans} when the item matches, else None. The language is
+    """match(fields: {code: text}, alts=None) -> {code: spans} when the item matches, else None. The language is
     udc_core/query.py's (AND, OR, -, parentheses, phrases, wildcards); a term matches anywhere in a field. The spans
-    are those of the terms that are not under a NOT; offsets refer to the original text (fold keeps the length)."""
+    are those of the terms that are not under a NOT; offsets refer to the original text (fold keeps the length).
+    alts: a list that receives the indexes of the alternatives of the ORs (query.alternatives) the item matches;
+    match.alternatives says how many the query has (0 without OR)."""
     expr = query.parse(text, exact)
     if expr is None:
         return None
     regex = {id(t): query.term_regex(t) for t in query.terms(expr, positive=False)}
     shown = {id(t) for t in query.terms(expr)}
+    alternatives = query.alternatives(expr)
 
-    def match(fields: dict[str, str]):
+    def match(fields: dict[str, str], alts: list | None = None):
         folded = {k: fold(v) for k, v in fields.items() if v}
         found: dict[int, dict[str, list[list[int]]]] = {}   # term -> field -> spans
 
@@ -54,6 +59,8 @@ def smart_text_matcher(text: str, exact: bool = False):
 
         if not query.evaluate(expr, test):
             return None
+        if alts is not None:
+            alts.extend(i for i, a in enumerate(alternatives) if query.evaluate(a, test))
         for t in query.terms(expr):   # every term shown, also those the evaluation did not need (a OR b)
             test(t)
         hits: dict[str, list[list[int]]] = {}
@@ -65,6 +72,7 @@ def smart_text_matcher(text: str, exact: bool = False):
                         hits.setdefault(k, []).extend(spans[:room])
         return hits
 
+    match.alternatives = len(alternatives)
     return match
 
 

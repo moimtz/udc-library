@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -8,6 +9,7 @@ import '../core/theme.dart';
 import '../widgets/compact_dropdown.dart';
 import '../widgets/item_tile.dart';
 import '../widgets/search_panel.dart';
+import '../widgets/udc_builder.dart' show TermChip, applyAfterFocus;
 import '../widgets/udc_help.dart';
 import '../widgets/udc_tree_view.dart';
 import 'admin.dart';
@@ -79,27 +81,56 @@ class _ResultsPage extends StatelessWidget {
       );
 }
 
-class _WideBody extends StatelessWidget {
+/// Android (a phone turned sideways, a tablet): the screen is split in two halves every time it turns; the divider
+/// can still be dragged, but the width is not kept (a new size of the screen goes back to halves). Elsewhere the
+/// tree starts as wide as the search panel and the width dragged is saved.
+class _WideBody extends StatefulWidget {
   const _WideBody();
+
+  @override
+  State<_WideBody> createState() => _WideBodyState();
+}
+
+class _WideBodyState extends State<_WideBody> {
+  double? _width; // Android: the width dragged ...
+  double? _for; // ... for this width of the screen
+
+  static bool get _halves => defaultTargetPlatform == TargetPlatform.android;
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     return LayoutBuilder(builder: (context, c) {
-      final natural = SearchPanel.naturalWidth(context);
       double fit(double w) => w.clamp(c.maxWidth * kTreeMin, c.maxWidth * kTreeMax).toDouble();
-      final treeW = fit(s.treeWidth ?? natural);
-      return Row(children: [
-        SizedBox(width: treeW, child: const _TreePane(withSearch: true)),
-        _DragDivider(
-          onDrag: (dx) => s.previewTreeWidth(fit(treeW + dx)),
-          onEnd: () => s.setTreeWidth(s.treeWidth),
-          onReset: () => s.setTreeWidth(null),
-        ),
-        const Expanded(child: _ResultsPane()),
-      ]);
+      if (_halves) {
+        final treeW = fit(_for == c.maxWidth ? _width ?? c.maxWidth / 2 : c.maxWidth / 2);
+        return _split(
+          treeW,
+          onDrag: (dx) => setState(() {
+            _width = fit(treeW + dx);
+            _for = c.maxWidth;
+          }),
+          onEnd: () {},
+          onReset: () => setState(() => _width = null),
+        );
+      }
+      final treeW = fit(s.treeWidth ?? SearchPanel.naturalWidth(context));
+      return _split(
+        treeW,
+        onDrag: (dx) => s.previewTreeWidth(fit(treeW + dx)),
+        onEnd: () => s.setTreeWidth(s.treeWidth),
+        onReset: () => s.setTreeWidth(null),
+      );
     });
   }
+
+  Widget _split(double treeW,
+          {required ValueChanged<double> onDrag, required VoidCallback onEnd, required VoidCallback onReset}) =>
+      Row(children: [
+        SizedBox(width: treeW, child: const _TreePane(withSearch: true)),
+        _DragDivider(onDrag: onDrag, onEnd: onEnd, onReset: onReset),
+        const Expanded(child: _ResultsPane()),
+      ]);
 }
 
 /// The vertical line between tree and results; drag it to change their widths.
@@ -298,8 +329,9 @@ class _TreePane extends StatelessWidget {
     return Column(children: [
       if (withSearch) SearchPanel(onSearched: onSearched),
       PaneHeader(icon: Icons.account_tree_outlined, title: tr('UDC tree'), actions: [
+        // the same colour as the (?) of the search panel; "Collapse all" faint, as the fold button of the panel
         SmallIconButton(
-            icon: Icons.help_outline, tooltip: tr('UDC numbers'), color: faint, onPressed: () => showHelp(context, HelpTopic.udc)),
+            icon: Icons.help_outline, tooltip: tr('UDC numbers'), onPressed: () => showHelp(context, HelpTopic.udc)),
         SmallIconButton(icon: Icons.unfold_less, tooltip: tr('Collapse all'), color: faint, onPressed: s.collapseAll),
       ]),
       Expanded(
@@ -310,9 +342,15 @@ class _TreePane extends StatelessWidget {
             expanded: s.expanded,
             selected: s.treeSelection,
             lang: s.udcLang,
+            // search panel open: the class goes into the "UDC number" box (built as in the Number builder) and
+            // nothing is searched yet; folded: it is searched at once ("Unclassified" always is)
             onSelect: (code) {
-              s.selectNode(code);
-              onSearched?.call();
+              if (code == 'none' || s.searchCollapsed || !withSearch) {
+                s.selectNode(code);
+                onSearched?.call();
+              } else {
+                applyAfterFocus(() => s.putNodeInBox(code), unfocus: true);
+              }
             },
             onToggle: s.toggleExpanded,
           ),
@@ -334,7 +372,8 @@ class _ResultsPane extends StatelessWidget {
         ? tr('Saved on this device: {n}', {'n': s.total})
         : (s.loading ? tr('Searching...') : tr(s.total == 1 ? '{n} result' : '{n} results', {'n': s.total}));
     final n = s.selectedIds.length;
-    final all = s.results.isNotEmpty && n == s.results.length;
+    final shown = s.shownResults;
+    final all = shown.isNotEmpty && n == shown.length;
 
     return Column(children: [
       if (s.offline)
@@ -373,7 +412,7 @@ class _ResultsPane extends StatelessWidget {
                 child: SmallCheckbox(
                   value: n == 0 ? false : (all ? true : null),
                   tristate: true,
-                  onChanged: s.results.isEmpty ? null : (_) => s.selectAll(!all),
+                  onChanged: shown.isEmpty ? null : (_) => s.selectAll(!all),
                 ),
               ),
               const SizedBox(width: 10),
@@ -405,6 +444,7 @@ class _ResultsPane extends StatelessWidget {
           ]);
         }),
       ),
+      if (s.hasTextChips && !s.loading) const _TextChips(),
       if (s.loading) const LinearProgressIndicator(minHeight: 2) else const SizedBox(height: 2),
       Expanded(child: _results(context, s)),
     ]);
@@ -445,8 +485,36 @@ class _ResultsPane extends StatelessWidget {
     }
     return ListView.builder(
       padding: const EdgeInsets.only(bottom: 16, top: 2),
-      itemCount: s.results.length,
-      itemBuilder: (_, i) => ItemTile(key: ValueKey(s.results[i].id), item: s.results[i]),
+      itemCount: s.shownResults.length,
+      itemBuilder: (_, i) {
+        final item = s.shownResults[i];
+        return ItemTile(key: ValueKey(item.id), item: item);
+      },
+    );
+  }
+}
+
+/// Above the results, when the text searched has OR: "All" and one chip per alternative, as typed, with how many
+/// results match it (the same chips as the tree search of the Number builder). A chip lists only its results and
+/// paints only its terms; again (or "All"), every result.
+class _TextChips extends StatelessWidget {
+  const _TextChips();
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final alts = s.searchedAlternatives;
+    return Padding(
+      // the left edge of the cards' check boxes, as the line above
+      padding: const EdgeInsets.fromLTRB(16, 2, 10, 6),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Wrap(spacing: 6, runSpacing: 4, children: [
+          TermChip(label: tr('All'), count: s.results.length, on: s.textChip == null, onTap: () => s.chooseTextChip(null)),
+          for (var k = 0; k < alts.length; k++)
+            TermChip(label: alts[k].label(), count: s.chipCount(k), on: s.textChip == k, onTap: () => s.chooseTextChip(k)),
+        ]),
+      ),
     );
   }
 }

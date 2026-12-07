@@ -223,6 +223,25 @@ def evaluate(expr, test) -> bool:
     return any(evaluate(x, test) for x in expr["or"])
 
 
+def alternatives(expr) -> list:
+    """The alternatives of the ORs that are part of what is searched (a chip each in the app): `a b OR c` ->
+    [a b, c]; `(metal OR chemistry) -alloy` -> [metal, chemistry]; `(a OR b) (c OR d)` -> [a, b, c, d]. Not those
+    under a NOT, nor ORs inside an alternative. None without OR."""
+    out = []
+
+    def visit(x):
+        if x is None:
+            return
+        if "or" in x:
+            out.extend(x["or"])
+        elif "and" in x:
+            for y in x["and"]:
+                visit(y)
+
+    visit(expr)
+    return out
+
+
 def describe(expr) -> str:
     """The expression written back (the chips of the app): metallurgy process, -social, (a OR b)."""
     if expr is None:

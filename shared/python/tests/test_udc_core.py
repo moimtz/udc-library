@@ -86,6 +86,11 @@ class Query(unittest.TestCase):
             self.assertEqual(got, case["expr"], case["query"])
             self.assertEqual(query.describe(got), case["describe"], case["query"])
 
+    def test_shared_alternatives(self):
+        for case in QUERY["alternatives"]:
+            got = query.alternatives(query.parse(case["query"], case["exact"]))
+            self.assertEqual([query.describe(x) for x in got], case["alternatives"], case["query"])
+
     def test_logic(self):
         e = query.parse("metallurgy AND process OR chip")
 

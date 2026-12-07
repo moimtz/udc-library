@@ -175,6 +175,9 @@ class Item {
   final String udcText;
   final Map<String, Spans> matches;
 
+  /// With OR in the text searched: the alternatives this item matches (their order in ParsedQuery.alternatives).
+  final List<int> alts;
+
   Item.fromJson(Map<String, dynamic> j)
       : raw = j,
         id = (j['id'] as num).toInt(),
@@ -199,7 +202,8 @@ class Item {
         deletedAt = j['deleted_at'] as String?,
         creatorsText = _s(j['creators_text']),
         udcText = _s(j['udc_text']),
-        matches = _parseMatches(j['matches']);
+        matches = _parseMatches(j['matches']),
+        alts = [for (final a in (j['alts'] as List?) ?? const []) (a as num).toInt()];
 
   /// Coherence warnings between the type and the UDC form (full item only; GET /api/items/{id}).
   List<String> get warnings => [

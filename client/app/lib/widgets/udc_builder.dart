@@ -42,6 +42,18 @@ Future<String?> buildUdcNumber(BuildContext context, {String initial = '', Strin
   );
 }
 
+/// Runs [edit] (a click of the tree that changes a number box) once the focus has left the box. While a box has the
+/// focus, the phone's keyboard (Android) keeps its own copy of the text and of the word being written, and it may
+/// write that copy back after the app changed the text: the class clicked then appeared next to the old one instead
+/// of replacing it, only sometimes. Without the focus, the keyboard is no longer connected to the box. The focus
+/// moves at the end of the current task, so the edit runs right after it (a microtask scheduled later).
+/// [unfocus]: take the focus away from a text field here (false when the caller already gives it to another node).
+void applyAfterFocus(VoidCallback edit, {bool unfocus = false}) {
+  final f = FocusManager.instance.primaryFocus;
+  if (unfocus && f?.context?.widget is EditableText) f!.unfocus();
+  scheduleMicrotask(edit);
+}
+
 /// The signs offered as buttons. = ( ) " " -0 are not here: they come with the auxiliary classes of the tree.
 const _signs = ['+', '/', ':', '::', '[', ']'];
 
@@ -137,16 +149,15 @@ class _UdcBuilderState extends State<UdcBuilder> {
     );
   }
 
-  /// The rules of a click: core/udc_edit.dart.
+  /// The rules of a click: core/udc_edit.dart. The box lets go of the keyboard first (the focus goes to the tree's
+  /// keys; see [applyAfterFocus]).
   void _onClass(String node) {
     if (_picking) return _toggleScope(node);
     _keys.requestFocus();
     setState(() => _selected = node);
-    if (node.contains('...')) return _apply(udcInsertPattern(_number.text, _cursor, node));
-    final clicked = lexUdc(node);
-    if (clicked.isEmpty) return;
-    if (clicked.length == 1 && clicked.first.kind == 'sign') return _onSign(node); // a sign node of the tree (':', '+')
-    _apply(udcInsertClass(_number.text, _cursor, node));
+    applyAfterFocus(() {
+      if (mounted) setState(() => _apply(udcClickNode(_number.text, _cursor, node)));
+    });
   }
 
   void _onSign(String sign) => setState(() => _apply(udcInsertSign(_number.text, _cursor, sign)));

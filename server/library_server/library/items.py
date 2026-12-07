@@ -657,7 +657,7 @@ def run_search(conn, items: list[dict], matcher, field: str) -> list[dict]:
 
 def run_smart_search(conn, items: list[dict], match, fields: list[str]) -> list[dict]:
     """Search of the app v0.2+ (search.smart_text_matcher). fields: [] = all; a base field also searches its
-    variants, as in run_search."""
+    variants, as in run_search. With OR in the query, each item found gets `alts`: the alternatives it matches."""
     if match is None:
         return items
     cat = catalog.get(conn)
@@ -670,9 +670,12 @@ def run_smart_search(conn, items: list[dict], match, fields: list[str]) -> list[
     for it in items:
         texts = {k: t for k, t in searchable(cat, it).items()
                  if t and (k in wanted if wanted is not None else k != "citekey")}   # the key is not shown
-        hits = match(texts)
+        alts: list[int] = []
+        hits = match(texts, alts)
         if hits is not None:
             it["matches"] = {**it.get("matches", {}), **hits}
+            if match.alternatives:
+                it["alts"] = alts
             out.append(it)
     return out
 

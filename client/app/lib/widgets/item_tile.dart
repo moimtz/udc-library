@@ -94,7 +94,7 @@ class ItemTile extends StatelessWidget {
                   Tooltip(
                     message: item.title,
                     child: HighlightText(item.title,
-                        spans: item.matches[titleField],
+                        spans: s.spansFor(item, titleField, item.title),
                         maxLines: 1,
                         style: const TextStyle(fontWeight: FontWeight.w600, fontSize: kFsBody)),
                   ),
@@ -209,7 +209,7 @@ class _Detail extends StatelessWidget {
                 Expanded(
                   child: SelectionArea(
                     child: HighlightText(r.text,
-                        spans: r.matchKey == null ? null : item.matches[r.matchKey],
+                        spans: r.matchKey == null ? null : s.spansFor(item, r.matchKey!, r.text),
                         style: const TextStyle(fontSize: kFsSmall)),
                   ),
                 ),

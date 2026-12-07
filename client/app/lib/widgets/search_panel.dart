@@ -514,7 +514,8 @@ class SearchBoxState extends State<SearchBox> {
         Expanded(child: _field(style, focused)),
         if (error != null)
           SizedBox(
-            width: boxIconSlot(context),
+            // a mark, not a button: on a phone it does not need a finger's room, so it sits closer to the x
+            width: MediaQuery.sizeOf(context).width < kWideLayout ? kBoxIcon + 3 : boxIconSlot(context),
             child: Center(
                 child: Tooltip(message: error.text, child: Icon(Icons.error_outline, size: kBoxIcon, color: cs.error))),
           ),

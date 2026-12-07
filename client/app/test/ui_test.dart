@@ -24,6 +24,7 @@ import 'package:udc_library/screens/login.dart';
 import 'package:udc_library/screens/settings.dart';
 import 'package:udc_library/screens/trash.dart';
 import 'package:udc_library/widgets/highlight_text.dart';
+import 'package:udc_library/widgets/item_tile.dart';
 import 'package:udc_library/widgets/rich_note.dart';
 import 'package:udc_library/widgets/search_panel.dart';
 import 'package:udc_library/widgets/compact_dropdown.dart';
@@ -201,6 +202,53 @@ class FakeApi extends ApiClient {
   Future<Map<String, dynamic>> stats() async => {};
   @override
   Future<ItemsPage> items(Map<String, String> q) async => ItemsPage(0, []);
+}
+
+/// Counts the searches.
+class _CountingApi extends FakeApi {
+  int searches = 0;
+  @override
+  Future<UserInfo> me() => Completer<UserInfo>().future; // the session check after a search never ends
+  @override
+  Future<ItemsPage> items(Map<String, String> q) async {
+    searches++;
+    return ItemsPage(0, []);
+  }
+}
+
+/// Answers a search for "neural OR medicine" as the server does: which alternatives each item matches, and the
+/// matches of both terms in the title.
+class _ChipsApi extends _CountingApi {
+  @override
+  Future<ItemsPage> items(Map<String, String> q) async {
+    searches++;
+    Item one(int id, List<int> alts) {
+      final j = Map<String, dynamic>.from(sampleItem(id).raw);
+      final title = j['title'] as String;
+      final n = title.indexOf('neural'), m = title.indexOf('medicine');
+      j['alts'] = alts;
+      j['matches'] = {
+        'title': [
+          if (alts.contains(0)) [n, n + 6],
+          if (alts.contains(1)) [m, m + 8],
+        ]
+      };
+      return Item.fromJson(j);
+    }
+
+    return ItemsPage(3, [one(1, [0]), one(2, [1]), one(3, [0, 1])]);
+  }
+}
+
+/// A row of the UDC tree by its code.
+Finder treeRow(String code) =>
+    find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().startsWith('$code  ')).first;
+
+/// Opens a class of the tree with its [+] (a click on the row only chooses it).
+Future<void> openRow(WidgetTester t, String code) async {
+  await t.tap(find.descendant(
+      of: find.ancestor(of: treeRow(code), matching: find.byType(InkWell)).first, matching: find.byTooltip('Expand')));
+  await t.pump();
 }
 
 void main() {
@@ -464,7 +512,7 @@ void main() {
     final text = t.getRect(find.text('Text'));
     expect((text.center.dy - tree.center.dy).abs(), lessThan(2)); // same row
     expect(text.left - tree.right, lessThan(80)); // close to it
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows)); // a computer (Android: halves)
 
   testWidgets('left pane as wide as the search panel, same margin on both sides', (t) async {
     await setSize(t, const Size(1600, 900));
@@ -476,6 +524,26 @@ void main() {
     final button = t.getRect(find.widgetWithText(FilledButton, 'Search'));
     expect((label.left - pane.left - SearchPanel.margin).abs(), lessThan(1.5));
     expect((pane.right - button.right - SearchPanel.margin).abs(), lessThan(1.5));
+    expect(t.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows)); // a computer (Android: halves)
+
+  testWidgets('Android turned sideways: tree and results in halves, again after every turn', (t) async {
+    await setSize(t, const Size(1600, 900));
+    final s = await makeState();
+    s.treeWidth = 500; // a width saved on a computer is not used
+    await t.pumpWidget(app(s, const HomeScreen()));
+    await t.pump();
+    expect(t.getRect(find.byType(SearchPanel)).width, closeTo(800, 1));
+    await t.drag(
+        find.byWidgetPredicate((w) => w is MouseRegion && w.cursor == SystemMouseCursors.resizeColumn),
+        const Offset(-100, 0));
+    await t.pump();
+    final dragged = t.getRect(find.byType(SearchPanel)).width;
+    expect(dragged, lessThan(790));
+    await setSize(t, const Size(1200, 800)); // turned (another size): halves again
+    await t.pump();
+    expect(t.getRect(find.byType(SearchPanel)).width, closeTo(600, 1));
+    await t.pump(const Duration(seconds: 1)); // the divider's double-click timer
     expect(t.takeException(), isNull);
   });
 
@@ -637,6 +705,65 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('main tree: with the search panel open a click builds the number; folded, it searches', (t) async {
+    await setSize(t, const Size(1366, 768));
+    final s = await makeState();
+    final api = _CountingApi();
+    s.api = api;
+    await t.pumpWidget(app(s, const HomeScreen()));
+    await t.pump();
+    await t.tap(treeRow('6'));
+    await t.pump();
+    expect(s.udcController.text, '6');
+    expect(find.textContaining('61  ', findRichText: true), findsNothing); // not opened
+    await openRow(t, '6');
+    await t.tap(treeRow('61'));
+    await t.pump();
+    expect(s.udcController.text, '61'); // one class per term: replaced
+    s.udcController.value = const TextEditingValue(text: '61:', selection: TextSelection.collapsed(offset: 3));
+    await t.tap(treeRow('62'));
+    await t.pump();
+    expect(s.udcController.text, '61:62'); // a sign typed before makes room for another class
+    expect(api.searches, 0);
+
+    s.setSearchCollapsed(true);
+    await t.pumpAndSettle();
+    await t.tap(treeRow('61'));
+    await t.pump();
+    expect(s.udcController.text, '61');
+    expect(api.searches, 1);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('results: one chip per alternative of the OR, with its count; a chip lists only its results', (t) async {
+    await setSize(t, const Size(1366, 768));
+    final s = await makeState();
+    s.api = _ChipsApi();
+    await t.pumpWidget(app(s, const HomeScreen()));
+    s.searchController.text = 'neural OR Medicine';
+    s.submitSearch();
+    await t.pump();
+    await t.pump();
+    expect(find.textContaining('All  3', findRichText: true), findsOneWidget);
+    expect(find.textContaining('neural  2', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Medicine  2', findRichText: true), findsOneWidget); // as typed
+    expect(find.byType(ItemTile), findsNWidgets(3));
+    await t.tap(find.textContaining('Medicine  2', findRichText: true));
+    await t.pump();
+    expect(find.byType(ItemTile), findsNWidgets(2));
+    final item = s.shownResults.last;
+    expect(s.spansFor(item, 'title', item.title), [item.matches['title']!.last]); // only "medicine" painted
+    await t.tap(find.textContaining('Medicine  2', findRichText: true)); // again: all
+    await t.pump();
+    expect(find.byType(ItemTile), findsNWidgets(3));
+    s.searchController.text = 'neural';
+    s.submitSearch();
+    await t.pump();
+    await t.pump();
+    expect(find.textContaining('All  3', findRichText: true), findsNothing); // no OR, no chips
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('number builder: groups such as "+, /" cannot be chosen', (t) async {
     await setSize(t, const Size(1200, 900));
     final s = await makeState();
@@ -665,6 +792,7 @@ void main() {
     number.clear();
     await t.pump();
     await tapCode('6');
+    await openRow(t, '6');
     await tapCode('61');
     await tapCode('=1');
     await tapCode('=...-23');
@@ -998,22 +1126,28 @@ void main() {
     await t.pumpWidget(app(s, const Scaffold(body: UdcBuilder())));
     await t.pump();
     Future<void> tapCode(String code) async {
-      await t.tap(find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().startsWith('$code  ')).first);
+      await t.tap(treeRow(code));
       await t.pump();
     }
 
     String box() => t.widget<SearchBox>(find.byType(SearchBox).first).controller.text;
     await tapCode('0');
+    expect(find.textContaining('00  ', findRichText: true), findsNothing); // a click does not open the class
+    await openRow(t, '0');
     await tapCode('00');
+    await openRow(t, '00');
     await tapCode('004');
     expect(box(), '004'); // going down replaces
+    await openRow(t, '004');
     await tapCode('004.8');
     await t.tap(find.text(':'));
     await t.pump();
     await tapCode('6');
+    await openRow(t, '6');
     await tapCode('61');
     expect(box(), '004.8:61');
     await tapCode('(4)');
+    await openRow(t, '(4)');
     await tapCode('(46)');
     expect(box(), '004.8:61(46)'); // an auxiliary is added, then refined
     await t.tap(find.byIcon(Icons.backspace_outlined));
@@ -1049,6 +1183,21 @@ void main() {
       expect(udcInsertSign('61+', 3, ':').text, '61:'); // a sign right after another one replaces it
       expect(udcInsertSign('61:62', 5, '[').text, '61:[62');
       expect(udcEmptySlot('61+62', 3), isFalse);
+    });
+    test('one class per term: another class replaces it, a sign makes room for one more', () {
+      expect(ins('561.231.1', 9, '562.1'), '562.1');
+      expect(ins('561.231.1', 0, '562.1'), '562.1');
+      expect(ins('561.231.1', 4, '562.1'), '562.1');
+      expect(ins('561.231.1+', 10, '562.1'), '561.231.1+562.1');
+    });
+    test('the end of a range is shortened as UDC writes it', () {
+      expect(ins('111.1/', 6, '111.8'), '111.1/.8');
+      expect(ins('561.231.1/', 10, '561.231.8'), '561.231.1/.8');
+      expect(ins('561.231.1/', 10, '561.232'), '561.231.1/561.232'); // no shorter form reads back as 561.232
+      expect(ins('52-1/', 5, '52-8'), '52-1/-8');
+      expect(ins('1/', 2, '9'), '1/9');
+      expect(ins('61:111.1/', 9, '111.8'), '61:111.1/.8');
+      expect(udcClickNode('111.1', 5, '/').text, '111.1/'); // a sign node of the tree
     });
     test('remove the part at the cursor; patterns', () {
       expect(udcBackspace('517.2/.3', 8).text, '517.2/');
@@ -1324,11 +1473,17 @@ void main() {
     final clear = t.getRect(find.descendant(of: box, matching: find.byIcon(Icons.clear)));
     final edge = t.getRect(box).right - 1; // inside the border
     expect(clear.left - funnel.right, closeTo(edge - clear.right, 1.5));
-    // the number box: the error mark and clear, evenly spaced too
+    // the number box: the error mark and clear, evenly spaced on a computer; on a phone the mark (not a button)
+    // sits closer to the x
     final number = find.byType(SearchBox).first;
     final err = t.getRect(find.descendant(of: number, matching: find.byIcon(Icons.error_outline)));
     final x = t.getRect(find.descendant(of: number, matching: find.byIcon(Icons.clear)));
-    expect(x.left - err.right, closeTo(t.getRect(number).right - 1 - x.right, 1.5));
+    final gap = x.left - err.right, edgeGap = t.getRect(number).right - 1 - x.right;
+    if (size.width < kWideLayout) {
+      expect(gap, lessThan(edgeGap - 3));
+    } else {
+      expect(gap, closeTo(edgeGap, 1.5));
+    }
     expect(t.takeException(), isNull);
   });
 }

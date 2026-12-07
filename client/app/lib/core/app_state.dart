@@ -12,7 +12,9 @@ import 'cache.dart';
 import 'i18n.dart';
 import 'models.dart';
 import 'notify.dart';
+import 'query.dart';
 import 'theme.dart';
+import 'udc_edit.dart';
 import 'udc_notation.dart';
 import 'uploads.dart';
 
@@ -73,6 +75,12 @@ class AppState extends ChangeNotifier {
   // results
   List<Item> results = [];
   int total = 0;
+
+  /// The chips above the results: one per alternative of the ORs of the text searched ([searchedAlternatives]),
+  /// with how many of the results match it. [textChip]: the one chosen (null = all); then only its results are
+  /// listed and only its terms painted.
+  List<QueryNode> searchedAlternatives = const [];
+  int? textChip;
   bool loading = false;
   String? error;
   String? searchError;
@@ -328,6 +336,8 @@ class AppState extends ChangeNotifier {
       return;
     }
     final ticket = ++_ticket;
+    final q = searchController.text;
+    final alternatives = q.trim().isEmpty ? const <QueryNode>[] : parseQuery(q, exact: textExact).alternatives;
     loading = true;
     error = null;
     searchError = null;
@@ -337,6 +347,8 @@ class AppState extends ChangeNotifier {
       if (ticket != _ticket) return;
       results = page.items;
       total = page.total;
+      searchedAlternatives = alternatives;
+      textChip = null;
       selectedIds.removeWhere((id) => !results.any((r) => r.id == id));
       offline = false;
       if (!_synced) unawaited(_connect());
@@ -375,8 +387,8 @@ class AppState extends ChangeNotifier {
     loading = false;
   }
 
-  /// A class clicked in the tree goes to the "UDC number" box (free search: it includes its subdivisions)
-  /// and the search runs. 'none' = items without UDC.
+  /// A class clicked in the tree while the search panel is folded goes to the "UDC number" box (free search: it
+  /// includes its subdivisions) and the search runs. 'none' = items without UDC. Panel open: [putNodeInBox].
   void selectNode(String code) {
     downloadedMode = false;
     expandedItemId = null;
@@ -390,6 +402,25 @@ class AppState extends ChangeNotifier {
       udcExact = false;
     }
     runQuery();
+  }
+
+  /// A class clicked in the tree while the search panel is open: it goes into the "UDC number" box where the person
+  /// left the cursor, with the rules of the Number builder (core/udc_edit.dart: one class per term, a sign typed
+  /// before it makes room for another one); nothing is searched until "Search".
+  void putNodeInBox(String code) {
+    final v = udcController.value;
+    final n = v.text.length;
+    final c = v.selection.isValid && v.selection.extentOffset <= n ? v.selection.extentOffset : n;
+    final e = udcClickNode(v.text, c, code);
+    treeSelection = code;
+    unclassified = false;
+    udcController.value = TextEditingValue(
+      text: e.text,
+      selection: e.selectEnd == null
+          ? TextSelection.collapsed(offset: e.cursor)
+          : TextSelection(baseOffset: e.cursor, extentOffset: e.selectEnd!),
+    );
+    notifyListeners();
   }
 
   void clearUnclassified() {
@@ -473,8 +504,45 @@ class AppState extends ChangeNotifier {
 
   void selectAll(bool on) {
     selectedIds.clear();
-    if (on) selectedIds.addAll(results.map((r) => r.id));
+    if (on) selectedIds.addAll(shownResults.map((r) => r.id));
     notifyListeners();
+  }
+
+  // ------------------------------------------------------------------ chips of the text searched
+  /// The chips are shown: the server said which alternatives each result matches (not offline, nor on this device).
+  bool get hasTextChips =>
+      !downloadedMode && searchedAlternatives.isNotEmpty && results.isNotEmpty && results.any((r) => r.alts.isNotEmpty);
+
+  /// The results listed: all, or those of the chip chosen.
+  List<Item> get shownResults {
+    final k = textChip;
+    if (k == null || !hasTextChips) return results;
+    return [for (final r in results) if (r.alts.contains(k)) r];
+  }
+
+  /// How many of the results match chip [k] (counted on the results loaded: every one, up to the server's limit).
+  int chipCount(int k) => results.where((r) => r.alts.contains(k)).length;
+
+  /// A chip: only its results; the same chip again: all of them.
+  void chooseTextChip(int? k) {
+    textChip = textChip == k ? null : k;
+    notifyListeners();
+  }
+
+  /// The matches of [field] to paint in [text]: with a chip chosen, only those of its terms (the box's UDC matches
+  /// stay).
+  Spans? spansFor(Item item, String field, String text) {
+    final spans = item.matches[field];
+    final k = textChip;
+    if (spans == null || k == null || field == 'udc' || !hasTextChips || k >= searchedAlternatives.length) {
+      return spans;
+    }
+    final terms = searchedAlternatives[k].terms();
+    final folded = foldText(text);
+    return [
+      for (final sp in spans)
+        if (terms.any((t) => t.regExp.matchAsPrefix(folded, sp[0].clamp(0, folded.length))?.end == sp[1])) sp
+    ];
   }
 
   List<Item> get selectedItems => [for (final r in results) if (selectedIds.contains(r.id)) r];

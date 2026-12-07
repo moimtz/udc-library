@@ -658,6 +658,8 @@ const _enLibrary = <_B>[
     _TextEx('physics OR chemistry -nuclear', ['Nuclear physics', 'Nuclear chemistry', 'Organic chemistry']),
     _TextEx('(physics OR chemistry) -nuclear', ['Nuclear physics', 'Nuclear chemistry', 'Organic chemistry']),
   ]),
+  _P('With `OR`, chips above the results give each alternative with how many results it has; press one to see only '
+      'its results, and again (or `All`) to see them all.'),
   _P('With `Exact search` the whole text is one phrase of whole words: `OR`, `-` and parentheses do not apply, but '
       '`*` stands for any ending and `?` for one character.'),
   _X([
@@ -678,6 +680,9 @@ const _enLibrary = <_B>[
     _UdcEx('616*(460)', [('616(460)', true), ('616.1(460)', true), ('616.1(44)', false), ('004.8:616.1(460)', false)],
         exact: true),
   ]),
+  _P('A class clicked in the UDC tree goes into the **UDC number** box, as in the Number builder: it replaces the '
+      'class at the cursor; to add another one, type a sign first (`:`, `+`, `/`). Nothing is searched until '
+      '`Search`. With the search panel folded, a click searches the class at once.'),
   _P('`Field` limits the Text box to some fields (Title, Author...). With every box empty, `Search` shows the '
       'whole library. The examples inside an empty box change every few seconds; `↑` and `↓` go through them.'),
 ];
@@ -776,6 +781,8 @@ const _esLibrary = <_B>[
     _TextEx('física OR química -nuclear', ['Física nuclear', 'Química nuclear', 'Química orgánica']),
     _TextEx('(física OR química) -nuclear', ['Física nuclear', 'Química nuclear', 'Química orgánica']),
   ]),
+  _P('Con `OR`, unos chips sobre los resultados dan cada alternativa con cuántos resultados tiene; pulsa uno para ver '
+      'solo sus resultados, y otra vez (o `Todo`) para verlos todos.'),
   _P('Con `Búsqueda exacta`, todo el texto es una sola frase de palabras completas: `OR`, `-` y los paréntesis no '
       'se aplican, pero `*` vale por cualquier terminación y `?` por un carácter.'),
   _X([
@@ -796,6 +803,9 @@ const _esLibrary = <_B>[
     _UdcEx('616*(460)', [('616(460)', true), ('616.1(460)', true), ('616.1(44)', false), ('004.8:616.1(460)', false)],
         exact: true),
   ]),
+  _P('Una clase pulsada en el árbol CDU va al recuadro **Número CDU**, como en el constructor de números: reemplaza '
+      'la clase donde está el cursor; para añadir otra, escribe antes un signo (`:`, `+`, `/`). No se busca nada '
+      'hasta `Buscar`. Con el panel de búsqueda plegado, un clic busca la clase enseguida.'),
   _P('`Campo` limita el recuadro Texto a algunos campos (Título, Autor...). Con todo vacío, `Buscar` muestra la '
       'biblioteca completa. Los ejemplos dentro de un recuadro vacío cambian cada pocos segundos; `↑` y `↓` los '
       'recorren.'),
