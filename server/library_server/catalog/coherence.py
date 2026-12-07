@@ -9,7 +9,7 @@ import json
 
 from library_server import catalog
 from library_server.library.items import extra_vars
-from udc_core.notation import tokenize
+from udc_core.analyze import lex
 
 
 @functools.lru_cache(maxsize=1)
@@ -29,7 +29,7 @@ def covers(expected: str, found: str) -> bool:
 
 def form_components(notation: str) -> list[str]:
     """Common auxiliaries of form in a notation: '(043.2)', '(075.8)'; places such as '(460)' are not."""
-    return [t for kind, t in tokenize(notation) if kind == "paren" and t[1:2] == "0"]
+    return [p.text for p in lex(notation) if p.kind == "form"]
 
 
 def _label(conn, code: str) -> str:
@@ -61,7 +61,7 @@ def check(conn, item_type: str, notations: list[str], extra: str = "") -> list[d
                             "message": f"{_label(conn, f)} is the form of a {cat.label('type', other)}, "
                                        f"but this item is a {tlabel}."})
     if extra_vars(extra).get("type") == "musical_score":
-        mains = [t for n in notations for kind, t in tokenize(n) if kind == "main"]
+        mains = [p.value for n in notations for p in lex(n) if p.kind == "main"]
         if not any(m.startswith("78") for m in mains):
             out.append({"kind": "score_not_78",
                         "message": "This item is a musical score (Extra: Type: musical_score), but its UDC is not "

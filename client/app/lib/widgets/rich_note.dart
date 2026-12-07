@@ -1,14 +1,32 @@
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
+import 'highlight_text.dart';
 
 /// Long UDC notes made readable: the text is split where the note enumerates ("A. ...", "(a) ...", "1. ..."),
-/// "Examples:" / "e.g." are emphasised and UDC notations are painted (and tappable when [onCode] says the
-/// class exists). Used by the class information window and by the help.
+/// "Examples:" / "e.g." are emphasised, UDC notations and signs are shown as code (and open their class when
+/// [onCode] says it exists) and "Table 1e" opens its table. Used by the windows of the app (class information,
+/// the checks of the item form).
 
 // notations inside running text: 62-1/-9  .01/.09  `0/`9  (410)  =112.2  "18"  329.17`23`12  547.426.24`171
 final _notationRe = RegExp(r'''(?<![\w])(?:\([0-9=][^()\s]*\)|"[0-9][0-9./]*"|=[0-9][0-9.]*|[-.`'][0-9][0-9.]*(?:/[-.`']?[0-9][0-9.]*)?|[0-9]{1,3}(?:\.[0-9]+)*(?:[-`'.:+/][0-9][0-9.]*)*)(?![\w])''');
 final _emphRe = RegExp(r'\b(Examples?:|e\.g\.|Ejemplos?:|p\. ?ej\.|Note:|Nota:|AN:|SN:)');
+
+// signs and groups of tables written alone in the text: "the plus sign (+)", "Square brackets [ ]", "(=...)"
+final _signRe = RegExp(r'''(?<=^|[\s(])(\[ \]|\[\]|::|A/Z|"\.\.\."|=\.\.\.|-0\.\.\.|[+/:*])(?=$|[\s),.;])''');
+
+// "Table 1e", "Tabla 1e"
+final _tableRe = RegExp(r'\b(?:Tables?|Tablas?) (1[a-k])\b');
+
+/// The code in the tree of a sign, a group or a table as the texts write them.
+const _treeCodes = {
+  '[ ]': '[]', '( )': '(1/9)', '" "': '"..."', '=': '=...', //
+  '1a': '+, /', '1b': ':, ::, []', '1c': '=...', '1d': '(0...)', '1e': '(1/9)', '1f': '(=...)', '1g': '"..."',
+  '1h': '*, A/Z', '1k': '-0...',
+};
+
+/// The code of the tree for [shown] (a notation, a sign or a table as written in a text).
+String udcTreeCode(String shown) => _treeCodes[shown] ?? shown.replaceAll("'", '`');
 
 /// One paragraph (or bullet) of a note.
 class _Piece {
@@ -83,31 +101,44 @@ Widget richLine(BuildContext context, String text,
   void plain(String t) {
     var p = 0;
     final hits = <(int, int, String)>[];
+    void add(int a, int b, String kind) {
+      if (!hits.any((h) => a < h.$2 && b > h.$1)) hits.add((a, b, kind));
+    }
     for (final m in _notationRe.allMatches(t)) {
-      hits.add((m.start, m.end, 'code'));
+      add(m.start, m.end, 'code');
+    }
+    for (final m in _signRe.allMatches(t)) {
+      add(m.start, m.end, 'code');
+    }
+    for (final m in _tableRe.allMatches(t)) {
+      add(m.start, m.end, 'table');
     }
     for (final m in _emphRe.allMatches(t)) {
-      if (!hits.any((h) => m.start < h.$2 && m.end > h.$1)) hits.add((m.start, m.end, 'emph'));
+      add(m.start, m.end, 'emph');
     }
     hits.sort((a, b) => a.$1.compareTo(b.$1));
     for (final h in hits) {
       if (h.$1 < p) continue;
-      if (h.$1 > p) spans.add(TextSpan(text: t.substring(p, h.$1)));
+      if (h.$1 > p) spans.addAll(markedSpans(context, t.substring(p, h.$1)));
       final s = t.substring(h.$1, h.$2);
       if (h.$3 == 'emph') {
-        spans.add(TextSpan(text: s, style: const TextStyle(fontWeight: FontWeight.w700, fontStyle: FontStyle.italic)));
+        spans.addAll(markedSpans(context, s,
+            style: const TextStyle(fontWeight: FontWeight.w700, fontStyle: FontStyle.italic)));
+      } else if (h.$3 == 'table') {
+        final code = udcTreeCode(_tableRe.firstMatch(s)!.group(1)!);
+        spans.add(_link(context, s, onCode != null && (exists?.call(code) ?? false) ? () => onCode(code) : null));
       } else {
         spans.add(_code(context, s, exists, onCode));
       }
       p = h.$2;
     }
-    if (p < t.length) spans.add(TextSpan(text: t.substring(p)));
+    if (p < t.length) spans.addAll(markedSpans(context, t.substring(p)));
   }
 
   for (final m in marked.allMatches(text)) {
     if (m.start > pos) plain(text.substring(pos, m.start));
     if (m.group(1) != null) {
-      spans.add(TextSpan(text: m.group(1), style: const TextStyle(fontWeight: FontWeight.w700)));
+      spans.addAll(markedSpans(context, m.group(1)!, style: const TextStyle(fontWeight: FontWeight.w700)));
     } else {
       spans.add(_code(context, m.group(2)!, exists, onCode, chip: true));
     }
@@ -119,28 +150,74 @@ Widget richLine(BuildContext context, String text,
 
 InlineSpan _code(BuildContext context, String code, bool Function(String)? exists, void Function(String)? onCode,
     {bool chip = false}) {
-  final cs = Theme.of(context).colorScheme;
-  final tappable = onCode != null && (exists?.call(code) ?? false);
-  final style = TextStyle(
-    fontWeight: FontWeight.w700,
-    color: cs.primary,
-    fontFamily: 'monospace',
-    decoration: tappable ? TextDecoration.underline : null,
-    decorationColor: cs.primary.withValues(alpha: 0.5),
-  );
-  if (!chip && !tappable) return TextSpan(text: code, style: style);
+  final tree = udcTreeCode(code);
+  final tappable = onCode != null && (exists?.call(tree) ?? false);
   return WidgetSpan(
     alignment: PlaceholderAlignment.middle,
-    child: InkWell(
-      onTap: tappable ? () => onCode(code) : null,
-      borderRadius: BorderRadius.circular(4),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        decoration: chip
-            ? BoxDecoration(color: cs.primaryContainer.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(4))
-            : null,
-        child: Text(code, style: style),
+    child: InlineCode(code, onTap: tappable ? () => onCode(tree) : null),
+  );
+}
+
+/// A link inside a text ("Table 1e"): underlined, in the colour of links. Plain text when [onTap] is null.
+InlineSpan _link(BuildContext context, String text, VoidCallback? onTap) {
+  final cs = Theme.of(context).colorScheme;
+  if (onTap == null) return TextSpan(text: text);
+  return WidgetSpan(
+    alignment: PlaceholderAlignment.baseline,
+    baseline: TextBaseline.alphabetic,
+    child: MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Text(text,
+            style: TextStyle(
+                fontSize: kInfoFontSize,
+                height: 1.4,
+                color: cs.primary,
+                fontWeight: FontWeight.w600,
+                decoration: TextDecoration.underline,
+                decorationColor: cs.primary.withValues(alpha: 0.5))),
       ),
     ),
   );
+}
+
+/// Code inside a text, as in Markdown: monospace on a soft background with a thin frame. When it opens something
+/// ([onTap]) it is in the colour of links and underlined; [struck]: a cancelled notation.
+class InlineCode extends StatelessWidget {
+  final String text;
+  final VoidCallback? onTap;
+  final bool struck;
+  final double fontSize;
+  const InlineCode(this.text, {super.key, this.onTap, this.struck = false, this.fontSize = kInfoFontSize - 1});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final decorations = [
+      if (onTap != null) TextDecoration.underline,
+      if (struck) TextDecoration.lineThrough,
+    ];
+    final label = Container(
+      margin: const EdgeInsets.symmetric(horizontal: 1),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest,
+        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(text,
+          style: TextStyle(
+            fontFamily: 'monospace',
+            fontSize: fontSize,
+            height: 1.25,
+            fontWeight: FontWeight.w600,
+            color: struck ? cs.onSurfaceVariant : (onTap == null ? cs.onSurface : cs.primary),
+            decoration: decorations.isEmpty ? null : TextDecoration.combine(decorations),
+            decorationColor: onTap == null ? null : cs.primary.withValues(alpha: 0.5),
+          )),
+    );
+    if (onTap == null) return label;
+    return MouseRegion(cursor: SystemMouseCursors.click, child: GestureDetector(onTap: onTap, child: label));
+  }
 }

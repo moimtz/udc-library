@@ -4,11 +4,13 @@ Text box (smart_text_matcher)
     Free search (default), always ignoring case and accents:
       words          every word must appear (in any field chosen), in any order: `redes neuronales`
       "a phrase"     the words together, in this order
-      a | b          either of them (also `a OR b`)
+      a OR b         either of them (also `a | b`)
       a AND b        both (the same as `a b`; also `a & b`)
+      ( )            grouping; without them AND goes before OR: `a b OR c` = (a AND b) OR c
       978-84-...     ISBN, ISSN and other long numbers match with or without hyphens or spaces
-      -word          items with that word are left out
+      -word          items with that word are left out (also -"a phrase", -(a OR b))
       *  ?           wildcards: `electr*` = electr + any letters, `organi?ation` = one character
+    A term matches anywhere in a field ("red" also finds "redes"); the language is udc_core/query.py's.
     Exact search: the whole text is one phrase that must appear as whole words (wildcards still work).
 
 UDC box (udc_filter)
@@ -23,100 +25,44 @@ UDC box (udc_filter)
 import json
 import re
 
-from udc_core import notation
-from library_server.text import fold
+from udc_core import analyze, query
+from udc_core.query import fold
+
 
 # ------------------------------------------------------------------------------------------------ text
-_TERM_RE = re.compile(r'"([^"]*)"|(\S+)')
-
-
-def _wild(text: str) -> str:
-    """Regex for one folded term: * -> letters/digits, ? -> one character, spaces -> any whitespace."""
-    out = []
-    for ch in text:
-        if ch == "*":
-            out.append(r"\w*")
-        elif ch == "?":
-            out.append(".")
-        elif ch.isspace():
-            out.append(r"\s+")
-        else:
-            out.append(re.escape(ch))
-    return "".join(out)
-
-
-_NUMBER_RE = re.compile(r"^[0-9Xx][0-9Xx\s-]*$")
-
-
-def _term_regex(text: str) -> str:
-    """Regex for one folded term. A long number (ISBN, ISSN: 8 or more digits) ignores hyphens and spaces:
-    9788429143409, 978-84-291-4340-9 and 978 84 291 4340 9 all find each other."""
-    if _NUMBER_RE.match(text) and sum(c.isdigit() for c in text) >= 8:
-        chars = [c for c in text if c not in "- 	"]
-        return r"[-\s]?".join(re.escape(c) for c in chars)
-    return _wild(text)
-
-
-def parse_text_query(query: str, exact: bool) -> tuple[list[list[re.Pattern]], list[re.Pattern]]:
-    """(groups, excluded): an item matches when each group has one pattern that matches and no excluded one
-    does. A group with several patterns comes from `a | b`."""
-    q = fold(query.strip())
-    if not q:
-        return [], []
-    if exact:
-        phrase = q.strip('"')
-        return [[re.compile(rf"(?<!\w){_term_regex(phrase)}(?!\w)")]], []
-    groups: list[list[re.Pattern]] = []
-    excluded: list[re.Pattern] = []
-    pending_or = False
-    for m in _TERM_RE.finditer(q):
-        phrase, word = m.group(1), m.group(2)
-        if word in ("|", "or"):
-            pending_or = bool(groups)
-            continue
-        if word in ("and", "&", "&&"):   # every word is required anyway: AND only reads better
-            pending_or = False
-            continue
-        negative = word is not None and word.startswith("-") and len(word) > 1
-        text = phrase if phrase is not None else (word[1:] if negative else word)
-        if not text.strip("*?"):
-            continue
-        rx = re.compile(_term_regex(text))
-        if negative:
-            excluded.append(rx)
-        elif pending_or:
-            groups[-1].append(rx)
-        else:
-            groups.append([rx])
-        pending_or = False
-    return groups, excluded
-
-
-def smart_text_matcher(query: str, exact: bool = False):
-    """match(fields: {code: text}) -> {code: spans} when the item matches, else None. Offsets refer to the
-    original text (fold keeps the length)."""
-    groups, excluded = parse_text_query(query, exact)
-    if not groups and not excluded:
+def smart_text_matcher(text: str, exact: bool = False):
+    """match(fields: {code: text}) -> {code: spans} when the item matches, else None. The language is
+    udc_core/query.py's (AND, OR, -, parentheses, phrases, wildcards); a term matches anywhere in a field. The spans
+    are those of the terms that are not under a NOT; offsets refer to the original text (fold keeps the length)."""
+    expr = query.parse(text, exact)
+    if expr is None:
         return None
+    regex = {id(t): query.term_regex(t) for t in query.terms(expr, positive=False)}
+    shown = {id(t) for t in query.terms(expr)}
 
     def match(fields: dict[str, str]):
         folded = {k: fold(v) for k, v in fields.items() if v}
-        for rx in excluded:
-            if any(rx.search(t) for t in folded.values()):
-                return None
+        found: dict[int, dict[str, list[list[int]]]] = {}   # term -> field -> spans
+
+        def test(t: dict) -> bool:
+            if id(t) not in found:
+                rx = regex[id(t)]
+                found[id(t)] = {k: [[m.start(), m.end()] for m in rx.finditer(v) if m.end() > m.start()][:100]
+                                for k, v in folded.items()}
+                found[id(t)] = {k: v for k, v in found[id(t)].items() if v}
+            return bool(found[id(t)])
+
+        if not query.evaluate(expr, test):
+            return None
+        for t in query.terms(expr):   # every term shown, also those the evaluation did not need (a OR b)
+            test(t)
         hits: dict[str, list[list[int]]] = {}
-        for group in groups:
-            found = False
-            for rx in group:
-                for k, t in folded.items():
-                    for m in rx.finditer(t):
-                        if m.end() > m.start():
-                            found = True
-                            spans = hits.setdefault(k, [])
-                            if len(spans) < 100:
-                                spans.append([m.start(), m.end()])
-            if not found:
-                return None
+        for tid, by_field in found.items():
+            if tid in shown:
+                for k, spans in by_field.items():
+                    room = 100 - len(hits.get(k, []))
+                    if room > 0:
+                        hits.setdefault(k, []).extend(spans[:room])
         return hits
 
     return match
@@ -127,25 +73,27 @@ def _key(kind: str, text: str) -> str:
     """Comparable form of one component: no dots or spaces, and without the closing ) or " so that a prefix
     means a subdivision: (46 is a prefix of (460, "18 of "1850."""
     t = text.replace(" ", "")
+    if kind in ("place", "form", "ethnic"):
+        kind = "paren"
     if kind in ("paren", "time") and len(t) > 1 and t[-1] in ')"':
         t = t[:-1]
     return kind + ":" + t.replace(".", "")
 
 
 def components(udc_text: str) -> list[tuple[str, str]]:
-    """[(key, original text)] of the components of one UDC number (signs left out)."""
-    return [(_key(k, t), t) for k, t in notation.tokenize(udc_text) if k != "rel"]
+    """[(key, original text)] of the components of one UDC number (signs left out). The end of a range counts as
+    what it stands for: in 517.2/.3, ".3" is 517.3 (not class 3)."""
+    return [(_key(p.kind, p.value), p.text) for p in analyze.lex(udc_text) if p.kind not in ("sign", "unknown")]
 
 
 def _component_spans(udc_text: str, wanted: list[str]) -> list[list[int]]:
     """Offsets in udc_text of the components whose key starts with one of `wanted`."""
     out = []
-    for m in notation.TOKEN_RE.finditer(udc_text):
-        if m.lastgroup == "rel":
+    for p in analyze.lex(udc_text):
+        if p.kind in ("sign", "unknown"):
             continue
-        k = _key(m.lastgroup, m.group())
-        if any(k.startswith(w) for w in wanted):
-            out.append([m.start(), m.end()])
+        if any(_key(p.kind, p.value).startswith(w) for w in wanted):
+            out.append([p.start, p.end])
     return out
 
 

@@ -2,24 +2,14 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+// foldText (lower case, no accents, same length) is the shared one: core/query.dart
+export 'query.dart' show foldText;
+
 /// Extensions of the files the library accepts (the server decides by content: server/library_server/filetypes).
 /// A new kind of file on the server = add its extension here.
 const kFileExtensions = ['pdf'];
 
 String _s(dynamic v) => v == null ? '' : v.toString();
-
-/// Lower-case + accent-free text, used for filtering (not for display).
-String foldText(String s) {
-  const from = 'áàäâãéèëêíìïîóòöôõúùüûñçÁÀÄÂÃÉÈËÊÍÌÏÎÓÒÖÔÕÚÙÜÛÑÇ';
-  const to = 'aaaaaeeeeiiiiooooouuuuncAAAAAEEEEIIIIOOOOOUUUUNC';
-  final b = StringBuffer();
-  for (final r in s.runes) {
-    final ch = String.fromCharCode(r);
-    final i = from.indexOf(ch);
-    b.write(i >= 0 ? to[i] : ch);
-  }
-  return b.toString().toLowerCase();
-}
 
 String formatBytes(int n) {
   if (n < 1024) return '$n B';
@@ -668,44 +658,23 @@ class UdcIndex {
           if (e.key != null && e.value.isNotEmpty) e.key!
       };
 
-  /// Rows to draw. With a filter, matching classes and their ancestors are
-  /// shown, all open.
-  List<TreeRow> rows(Set<String> expanded, {String filter = '', String lang = 'en'}) {
-    final f = foldText(filter.trim());
-    final Set<String>? vis = f.isEmpty ? null : _matching(f, lang);
+  /// Rows to draw: the open classes ([expanded]) show their subdivisions. A search never hides classes: it opens
+  /// the way to its matches (Number builder, core/tree_search.dart).
+  List<TreeRow> rows(Set<String> expanded, {String lang = 'en'}) {
     final out = <TreeRow>[];
     void walk(String? parent, int depth, List<bool> continues) {
-      final list = [
-        for (final n in children[parent] ?? const <UdcNode>[])
-          if (vis == null || vis.contains(n.code)) n
-      ];
+      final list = children[parent] ?? const <UdcNode>[];
       for (var i = 0; i < list.length; i++) {
         final n = list[i];
         final last = i == list.length - 1;
         final kids = hasChildren(n.code);
         out.add(TreeRow(n, depth, kids, isLast: last, continues: continues));
-        final open = vis != null ? true : expanded.contains(n.code);
-        if (kids && open) walk(n.code, depth + 1, [...continues, !last]);
+        if (kids && expanded.contains(n.code)) walk(n.code, depth + 1, [...continues, !last]);
       }
     }
 
     walk(null, 0, const []);
     return out;
-  }
-
-  Set<String> _matching(String f, String lang) {
-    final vis = <String>{};
-    for (final n in byCode.values) {
-      if (foldText(n.displayCode).startsWith(f) ||
-          foldText(n.label(lang)).contains(f) ||
-          foldText(n.includingIn(lang)).contains(f)) {
-        String? c = n.code;
-        while (c != null && vis.add(c)) {
-          c = byCode[c]?.parent;
-        }
-      }
-    }
-    return vis;
   }
 
   /// "004.8 Artificial intelligence; 61 Medical sciences" for a UDC string.

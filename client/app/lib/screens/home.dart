@@ -8,6 +8,7 @@ import '../core/theme.dart';
 import '../widgets/compact_dropdown.dart';
 import '../widgets/item_tile.dart';
 import '../widgets/search_panel.dart';
+import '../widgets/udc_help.dart';
 import '../widgets/udc_tree_view.dart';
 import 'admin.dart';
 import 'item_form.dart';
@@ -297,6 +298,8 @@ class _TreePane extends StatelessWidget {
     return Column(children: [
       if (withSearch) SearchPanel(onSearched: onSearched),
       PaneHeader(icon: Icons.account_tree_outlined, title: tr('UDC tree'), actions: [
+        SmallIconButton(
+            icon: Icons.help_outline, tooltip: tr('UDC numbers'), color: faint, onPressed: () => showHelp(context, HelpTopic.udc)),
         SmallIconButton(icon: Icons.unfold_less, tooltip: tr('Collapse all'), color: faint, onPressed: s.collapseAll),
       ]),
       Expanded(

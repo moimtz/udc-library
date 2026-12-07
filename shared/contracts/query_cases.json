@@ -1,0 +1,729 @@
+{
+ "about": "Cases of the query parser (shared/python/udc_core/query.py) and of fold(). The app's port (client/app/lib/core/query.dart) must give the same answers: both tests read this file. expr: {term}, {and: [...]}, {or: [...]}, {not: e} or null; NOT before AND before OR. A term: text (folded), kind (word, phrase, number, notation), wild (has * or ?), whole (exact search). describe: the expression written back. fold keeps the length (also in UTF-16); Korean syllables and CJK compatibility ideographs stay as they are.",
+ "parse": [
+  {
+   "query": "redes neuronales",
+   "exact": false,
+   "expr": {
+    "and": [
+     {
+      "term": {
+       "text": "redes",
+       "kind": "word",
+       "wild": false
+      }
+     },
+     {
+      "term": {
+       "text": "neuronales",
+       "kind": "word",
+       "wild": false
+      }
+     }
+    ]
+   },
+   "describe": "redes neuronales"
+  },
+  {
+   "query": "\"an exact phrase\" water",
+   "exact": false,
+   "expr": {
+    "and": [
+     {
+      "term": {
+       "text": "an exact phrase",
+       "kind": "phrase",
+       "wild": false
+      }
+     },
+     {
+      "term": {
+       "text": "water",
+       "kind": "word",
+       "wild": false
+      }
+     }
+    ]
+   },
+   "describe": "\"an exact phrase\" water"
+  },
+  {
+   "query": "water | energy",
+   "exact": false,
+   "expr": {
+    "or": [
+     {
+      "term": {
+       "text": "water",
+       "kind": "word",
+       "wild": false
+      }
+     },
+     {
+      "term": {
+       "text": "energy",
+       "kind": "word",
+       "wild": false
+      }
+     }
+    ]
+   },
+   "describe": "water OR energy"
+  },
+  {
+   "query": "animales OR mar OR 4.5",
+   "exact": false,
+   "expr": {
+    "or": [
+     {
+      "term": {
+       "text": "animales",
+       "kind": "word",
+       "wild": false
+      }
+     },
+     {
+      "term": {
+       "text": "mar",
+       "kind": "word",
+       "wild": false
+      }
+     },
+     {
+      "term": {
+       "text": "4.5",
+       "kind": "notation",
+       "wild": false
+      }
+     }
+    ]
+   },
+   "describe": "animales OR mar OR 4.5"
+  },
+  {
+   "query": "water AND energy",
+   "exact": false,
+   "expr": {
+    "and": [
+     {
+      "term": {
+       "text": "water",
+       "kind": "word",
+       "wild": false
+      }
+     },
+     {
+      "term": {
+       "text": "energy",
+       "kind": "word",
+       "wild": false
+      }
+     }
+    ]
+   },
+   "describe": "water energy"
+  },
+  {
+   "query": "water & energy",
+   "exact": false,
+   "expr": {
+    "and": [
+     {
+      "term": {
+       "text": "water",
+       "kind": "word",
+       "wild": false
+      }
+     },
+     {
+      "term": {
+       "text": "energy",
+       "kind": "word",
+       "wild": false
+      }
+     }
+    ]
+   },
+   "describe": "water energy"
+  },
+  {
+   "query": "networks -social",
+   "exact": false,
+   "expr": {
+    "and": [
+     {
+      "term": {
+       "text": "networks",
+       "kind": "word",
+       "wild": false
+      }
+     },
+     {
+      "not": {
+       "term": {
+        "text": "social",
+        "kind": "word",
+        "wild": false
+       }
+      }
+     }
+    ]
+   },
+   "describe": "networks -social"
+  },
+  {
+   "query": "electr* organi?ation",
+   "exact": false,
+   "expr": {
+    "and": [
+     {
+      "term": {
+       "text": "electr*",
+       "kind": "word",
+       "wild": true
+      }
+     },
+     {
+      "term": {
+       "text": "organi?ation",
+       "kind": "word",
+       "wild": true
+      }
+     }
+    ]
+   },
+   "describe": "electr* organi?ation"
+  },
+  {
+   "query": "978-84-291-4340-9",
+   "exact": false,
+   "expr": {
+    "term": {
+     "text": "978-84-291-4340-9",
+     "kind": "number",
+     "wild": false
+    }
+   },
+   "describe": "978-84-291-4340-9"
+  },
+  {
+   "query": "\"978 84 291 4340 9\"",
+   "exact": false,
+   "expr": {
+    "term": {
+     "text": "978 84 291 4340 9",
+     "kind": "number",
+     "wild": false
+    }
+   },
+   "describe": "978 84 291 4340 9"
+  },
+  {
+   "query": "821.134.2(720) 517.2/.3",
+   "exact": false,
+   "expr": {
+    "and": [
+     {
+      "term": {
+       "text": "821.134.2(720)",
+       "kind": "notation",
+       "wild": false
+      }
+     },
+     {
+      "term": {
+       "text": "517.2/.3",
+       "kind": "notation",
+       "wild": false
+      }
+     }
+    ]
+   },
+   "describe": "821.134.2(720) 517.2/.3"
+  },
+  {
+   "query": "Cálculo Diferencial",
+   "exact": false,
+   "expr": {
+    "and": [
+     {
+      "term": {
+       "text": "calculo",
+       "kind": "word",
+       "wild": false
+      }
+     },
+     {
+      "term": {
+       "text": "diferencial",
+       "kind": "word",
+       "wild": false
+      }
+     }
+    ]
+   },
+   "describe": "calculo diferencial"
+  },
+  {
+   "query": "| water",
+   "exact": false,
+   "expr": {
+    "term": {
+     "text": "water",
+     "kind": "word",
+     "wild": false
+    }
+   },
+   "describe": "water"
+  },
+  {
+   "query": "water |",
+   "exact": false,
+   "expr": {
+    "term": {
+     "text": "water",
+     "kind": "word",
+     "wild": false
+    }
+   },
+   "describe": "water"
+  },
+  {
+   "query": "* ? -",
+   "exact": false,
+   "expr": {
+    "term": {
+     "text": "-",
+     "kind": "word",
+     "wild": false
+    }
+   },
+   "describe": "-"
+  },
+  {
+   "query": "-a b",
+   "exact": false,
+   "expr": {
+    "and": [
+     {
+      "not": {
+       "term": {
+        "text": "a",
+        "kind": "word",
+        "wild": false
+       }
+      }
+     },
+     {
+      "term": {
+       "text": "b",
+       "kind": "word",
+       "wild": false
+      }
+     }
+    ]
+   },
+   "describe": "-a b"
+  },
+  {
+   "query": "   ",
+   "exact": false,
+   "expr": null,
+   "describe": ""
+  },
+  {
+   "query": "Redes Neuronales",
+   "exact": true,
+   "expr": {
+    "term": {
+     "text": "redes neuronales",
+     "kind": "phrase",
+     "wild": false,
+     "whole": true
+    }
+   },
+   "describe": "\"redes neuronales\""
+  },
+  {
+   "query": "\"redes neuronales\"",
+   "exact": true,
+   "expr": {
+    "term": {
+     "text": "redes neuronales",
+     "kind": "phrase",
+     "wild": false,
+     "whole": true
+    }
+   },
+   "describe": "\"redes neuronales\""
+  },
+  {
+   "query": "electr* -x | y",
+   "exact": true,
+   "expr": {
+    "term": {
+     "text": "electr* -x | y",
+     "kind": "phrase",
+     "wild": true,
+     "whole": true
+    }
+   },
+   "describe": "\"electr* -x | y\""
+  },
+  {
+   "query": "metallurgy AND process OR chip",
+   "exact": false,
+   "expr": {
+    "or": [
+     {
+      "and": [
+       {
+        "term": {
+         "text": "metallurgy",
+         "kind": "word",
+         "wild": false
+        }
+       },
+       {
+        "term": {
+         "text": "process",
+         "kind": "word",
+         "wild": false
+        }
+       }
+      ]
+     },
+     {
+      "term": {
+       "text": "chip",
+       "kind": "word",
+       "wild": false
+      }
+     }
+    ]
+   },
+   "describe": "metallurgy process OR chip"
+  },
+  {
+   "query": "(chemist OR metal) -alloy",
+   "exact": false,
+   "expr": {
+    "and": [
+     {
+      "or": [
+       {
+        "term": {
+         "text": "chemist",
+         "kind": "word",
+         "wild": false
+        }
+       },
+       {
+        "term": {
+         "text": "metal",
+         "kind": "word",
+         "wild": false
+        }
+       }
+      ]
+     },
+     {
+      "not": {
+       "term": {
+        "text": "alloy",
+        "kind": "word",
+        "wild": false
+       }
+      }
+     }
+    ]
+   },
+   "describe": "(chemist OR metal) -alloy"
+  },
+  {
+   "query": "a (b OR c",
+   "exact": false,
+   "expr": {
+    "and": [
+     {
+      "term": {
+       "text": "a",
+       "kind": "word",
+       "wild": false
+      }
+     },
+     {
+      "or": [
+       {
+        "term": {
+         "text": "b",
+         "kind": "word",
+         "wild": false
+        }
+       },
+       {
+        "term": {
+         "text": "c",
+         "kind": "word",
+         "wild": false
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "describe": "a (b OR c)"
+  },
+  {
+   "query": "a) b",
+   "exact": false,
+   "expr": {
+    "and": [
+     {
+      "term": {
+       "text": "a",
+       "kind": "word",
+       "wild": false
+      }
+     },
+     {
+      "term": {
+       "text": "b",
+       "kind": "word",
+       "wild": false
+      }
+     }
+    ]
+   },
+   "describe": "a b"
+  },
+  {
+   "query": "-(a OR b) c",
+   "exact": false,
+   "expr": {
+    "and": [
+     {
+      "not": {
+       "or": [
+        {
+         "term": {
+          "text": "a",
+          "kind": "word",
+          "wild": false
+         }
+        },
+        {
+         "term": {
+          "text": "b",
+          "kind": "word",
+          "wild": false
+         }
+        }
+       ]
+      }
+     },
+     {
+      "term": {
+       "text": "c",
+       "kind": "word",
+       "wild": false
+      }
+     }
+    ]
+   },
+   "describe": "-(a OR b) c"
+  },
+  {
+   "query": "-\"a b\" c",
+   "exact": false,
+   "expr": {
+    "and": [
+     {
+      "not": {
+       "term": {
+        "text": "a b",
+        "kind": "phrase",
+        "wild": false
+       }
+      }
+     },
+     {
+      "term": {
+       "text": "c",
+       "kind": "word",
+       "wild": false
+      }
+     }
+    ]
+   },
+   "describe": "-\"a b\" c"
+  },
+  {
+   "query": "61(460) OR (460)",
+   "exact": false,
+   "expr": {
+    "or": [
+     {
+      "term": {
+       "text": "61(460)",
+       "kind": "notation",
+       "wild": false
+      }
+     },
+     {
+      "term": {
+       "text": "(460)",
+       "kind": "notation",
+       "wild": false
+      }
+     }
+    ]
+   },
+   "describe": "61(460) OR (460)"
+  },
+  {
+   "query": "(metal)",
+   "exact": false,
+   "expr": {
+    "term": {
+     "text": "metal",
+     "kind": "word",
+     "wild": false
+    }
+   },
+   "describe": "metal"
+  },
+  {
+   "query": "OR",
+   "exact": false,
+   "expr": null,
+   "describe": ""
+  },
+  {
+   "query": "x AND AND y",
+   "exact": false,
+   "expr": {
+    "and": [
+     {
+      "term": {
+       "text": "x",
+       "kind": "word",
+       "wild": false
+      }
+     },
+     {
+      "term": {
+       "text": "y",
+       "kind": "word",
+       "wild": false
+      }
+     }
+    ]
+   },
+   "describe": "x y"
+  },
+  {
+   "query": "a OR b OR c d",
+   "exact": false,
+   "expr": {
+    "or": [
+     {
+      "term": {
+       "text": "a",
+       "kind": "word",
+       "wild": false
+      }
+     },
+     {
+      "term": {
+       "text": "b",
+       "kind": "word",
+       "wild": false
+      }
+     },
+     {
+      "and": [
+       {
+        "term": {
+         "text": "c",
+         "kind": "word",
+         "wild": false
+        }
+       },
+       {
+        "term": {
+         "text": "d",
+         "kind": "word",
+         "wild": false
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "describe": "a OR b OR c d"
+  },
+  {
+   "query": "((a))",
+   "exact": false,
+   "expr": {
+    "term": {
+     "text": "a",
+     "kind": "word",
+     "wild": false
+    }
+   },
+   "describe": "a"
+  }
+ ],
+ "fold": [
+  {
+   "text": "Cálculo Diferencial",
+   "folded": "calculo diferencial"
+  },
+  {
+   "text": "ÁÉÍÓÚÜ áéíóúü Ññ",
+   "folded": "aeiouu aeiouu nn"
+  },
+  {
+   "text": "Straße",
+   "folded": "straße"
+  },
+  {
+   "text": "Çà ÿ Øø Ææ Łł",
+   "folded": "ca y øø ææ łł"
+  },
+  {
+   "text": "İstanbul",
+   "folded": "istanbul"
+  },
+  {
+   "text": "Ёлка Ω",
+   "folded": "елка ω"
+  },
+  {
+   "text": "ABC xyz 123 -_*?",
+   "folded": "abc xyz 123 -_*?"
+  },
+  {
+   "text": "한국어 할 한",
+   "folded": "한국어 할 한"
+  },
+  {
+   "text": "丽 丽",
+   "folded": "丽 丽"
+  },
+  {
+   "text": "𐐀𐐁",
+   "folded": "𐐨𐐩"
+  },
+  {
+   "text": "Άλφα ΏΣ",
+   "folded": "αλφα ωσ"
+  },
+  {
+   "text": "Ǆemal ǅ",
+   "folded": "ǆemal ǆ"
+  }
+ ]
+}

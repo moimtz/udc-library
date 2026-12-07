@@ -20,6 +20,19 @@ text as given; message in English, translated by the app).
 SIGNS = "+/:"
 
 
+# the same characters as the app (udc_syntax.dart): ASCII digits; letters of the Latin alphabets
+def _digit(c: str) -> bool:
+    return len(c) == 1 and "0" <= c <= "9"
+
+
+def _letter(c: str) -> bool:
+    return len(c) == 1 and ("A" <= c <= "Z" or "a" <= c <= "z" or 0xC0 <= ord(c) <= 0x24F)
+
+
+def _alnum(c: str) -> bool:
+    return _digit(c) or _letter(c)
+
+
 class _Fail(Exception):
     def __init__(self, start: int, end: int, message: str):
         super().__init__(message)
@@ -44,16 +57,16 @@ class _Parser:
 
     def digits_and_points(self, start: int):
         """Digits, with points only between digits: 004.8 / 0.034.2. Stops before anything else."""
-        if not self.ch().isdigit():
+        if not _digit(self.ch()):
             self.fail(self.i, self.i + 1, "A digit is missing here")
         while not self.at_end():
             c = self.ch()
-            if c.isdigit():
+            if _digit(c):
                 self.i += 1
             elif c == ".":
                 if self.s.startswith("...", self.i):
                     self.fail(self.i, self.i + 3, 'Replace "..." with a number')
-                if not self.ch(1).isdigit():
+                if not _digit(self.ch(1)):
                     self.fail(self.i, self.i + 1, "A point must be followed by digits")
                 self.i += 1
             else:
@@ -121,18 +134,18 @@ class _Parser:
             if not may_attach:
                 self.fail(start, self.i, f"{what} goes after a number")
 
-        if c.isdigit():
+        if _digit(c):
             self.digits_and_points(start)
         elif c == ".":
             if s.startswith("...", self.i):
                 self.fail(self.i, self.i + 3, 'Replace "..." with a number')
-            if not self.ch(1).isdigit():
+            if not _digit(self.ch(1)):
                 self.fail(self.i, self.i + 1, "A point must be followed by digits")
             self.i += 1
             self.digits_and_points(start)
             needs_number("A special auxiliary (.0...)")
         elif c == "-":
-            if not self.ch(1).isdigit():
+            if not _digit(self.ch(1)):
                 self.fail(self.i, self.i + 1, 'A "-" must be followed by digits')
             general = self.ch(1) == "0"
             self.i += 1
@@ -140,7 +153,7 @@ class _Parser:
             if not general:
                 needs_number("A special auxiliary (-1 to -9)")
         elif c in "`'":
-            if not self.ch(1).isdigit():
+            if not _digit(self.ch(1)):
                 self.fail(self.i, self.i + 1, f'"{c}" must be followed by digits')
             self.i += 1
             self.digits_and_points(start)
@@ -148,7 +161,7 @@ class _Parser:
         elif c == "=":
             if s.startswith("...", self.i + 1):
                 self.fail(self.i + 1, self.i + 4, 'Replace "..." with a number')
-            if not self.ch(1).isdigit():
+            if not _digit(self.ch(1)):
                 self.fail(self.i, self.i + 1, '"=" must be followed by the number of a language')
             self.i += 1
             self.digits_and_points(start)
@@ -159,7 +172,7 @@ class _Parser:
             if s.startswith("...", self.i) or s.startswith("=...", self.i):
                 k = self.i + (1 if self.ch() == "=" else 0)
                 self.fail(k, k + 3, 'Replace "..." with a number')
-            if not (self.ch().isdigit() or self.ch() == "="):
+            if not (_digit(self.ch()) or self.ch() == "="):
                 self.fail(self.i, self.i + 1, 'A place, form or group in parentheses starts with a digit or "="')
             self.number(closing=")")
             if self.at_end():
@@ -172,20 +185,20 @@ class _Parser:
             body = s[self.i + 1:end]
             # digits with . / + : - ; "..." for an open range ("19/...", ".../1066"); * or letters after the
             # digits for a non-UDC notation or a name ("520*1", "383NY")
-            if not any(ch.isdigit() for ch in body) or any(not (ch.isalnum() or ch in "./+:-*") for ch in body):
+            if not any(_digit(ch) for ch in body) or any(not (_alnum(ch) or ch in "./+:-*") for ch in body):
                 self.fail(start, end + 1, 'A time in quotation marks contains digits, as "19" or "1939/1945"')
             self.i = end + 1
         elif c == "*":
             self.i += 1
             k = self.i
-            while not self.at_end() and (self.ch().isalnum() or self.ch() in ".-"):
+            while not self.at_end() and (_alnum(self.ch()) or self.ch() in ".-"):
                 self.i += 1
             if self.i == k:
                 self.fail(start, start + 1, '"*" must be followed by a notation (e.g. *Fe2O3)')
             needs_number('A notation with "*"')
         elif "A" <= c <= "Z":
             # letters and digits; a point only between letters (B.anth)
-            while not self.at_end() and (self.ch().isalnum() or (self.ch() == "." and self.ch(1).isalpha())):
+            while not self.at_end() and (_alnum(self.ch()) or (self.ch() == "." and _letter(self.ch(1)))):
                 self.i += 1
             needs_number("A name in capital letters (A/Z)")
         elif c.isspace():

@@ -289,6 +289,65 @@ def test_lookup_results_fit_the_type(monkeypatch, client, conn):
     assert lib.parse_date(r["fields"]["date"]["value"]) == "2019-05-00"
 
 
+def test_udc_analyzer_in_search_and_tree(client, add_item, conn):
+    """Ranges (517.2/.3 is 517.2 to 517.3, not class 3) and pre-composed classes (821.134.2(720) counted in the tree
+    as itself and as its parts), through udc_core.analyze."""
+    import json
+
+    from library_server import db, udc
+    for code, parent in (("51", "5"), ("517", "51"), ("517.2", "517"), ("517.3", "517"), ("8", None),
+                         ("82", "8"), ("821", "82"), ("821.134", "821"), ("821.134.2", "821.134"),
+                         ("821.134.2(720)", "821.134.2"), ("(7)", None), ("(72)", "(7)"), ("(720)", "(72)")):
+        conn.execute("INSERT OR IGNORE INTO udc_nodes(code, parent, labels, ord) VALUES (?,?,?,0)",
+                     (code, parent, json.dumps({"en": code})))
+    conn.commit()
+    a = add_item({"item_type": "book", "fields": {"title": "Calculus"}, "udc": ["517.2/.3"]}).json()
+    m = add_item({"item_type": "book", "fields": {"title": "Pedro Paramo"}, "udc": ["821.134.2(720)"]}).json()
+
+    def ids(**p):
+        return sorted(i["id"] for i in client.get("/api/items", params=p).json()["items"])
+
+    def nodes(item_id):
+        return {r[0] for r in conn.execute("SELECT node_code FROM item_udc_nodes WHERE item_id=?", (item_id,))}
+
+    assert ids(udc_q="3") == []                     # before: ".3" was read as class 3
+    assert ids(udc_q="517.3") == [a["id"]]
+    assert ids(udc_q="517") == [a["id"]]
+    r = client.get("/api/items", params={"udc_q": "517.3"}).json()["items"][0]
+    assert r["matches"]["udc"] == [[6, 8]]          # the highlight is on ".3"
+    assert nodes(a["id"]) == {"517.2", "517.3"}
+    assert nodes(m["id"]) == {"821.134.2", "(720)", "821.134.2(720)"}
+    assert ids(udc_q="821.134.2(720)") == [m["id"]]
+    assert ids(udc_q="(720)") == [m["id"]]
+    tree = {n["code"]: n for n in client.get("/api/udc/tree").json()["nodes"]}
+    assert tree["821.134.2(720)"]["direct"] == 1 and tree["(720)"]["direct"] == 1
+
+    # the index is rebuilt once when the analyzer's version changes
+    conn.execute("DELETE FROM item_udc_nodes")
+    conn.execute("UPDATE meta SET value='1' WHERE key='udc_nodes_version'")
+    conn.commit()
+    db.init_db()
+    assert nodes(m["id"]) == {"821.134.2", "(720)", "821.134.2(720)"}
+    assert udc.sync_item_links(conn) is False       # already up to date
+
+
+def test_text_search_logic(client, add_item):
+    """AND before OR, parentheses, NOT of a group (udc_core/query.py)."""
+    a = add_item({"item_type": "book", "fields": {"title": "Metallurgy process control"}}).json()
+    b = add_item({"item_type": "book", "fields": {"title": "Chip design"}}).json()
+    c = add_item({"item_type": "book", "fields": {"title": "Metallurgy of copper"}}).json()
+
+    def ids(q):
+        return sorted(i["id"] for i in client.get("/api/items", params={"q": q, "text_exact": False}).json()["items"])
+
+    assert ids("metallurgy AND process OR chip") == sorted([a["id"], b["id"]])   # (metallurgy AND process) OR chip
+    assert ids("metallurgy (process OR chip)") == [a["id"]]
+    assert ids("metallurgy -(process OR copper)") == []
+    assert ids("(chip OR copper) -design") == [c["id"]]
+    r = client.get("/api/items", params={"q": "chip OR design", "text_exact": False}).json()["items"][0]
+    assert r["matches"]["title"] == [[0, 4], [5, 11]]   # both terms painted, though one was enough
+
+
 def test_search_v02(client, add_item, conn):
     """UDC box (free, exact, cancelled) and text box (words, phrase, OR, exclusion, wildcards, fields)."""
     a = add_item({"item_type": "book", "fields": {"title": "Redes neuronales profundas", "date": "2010"},

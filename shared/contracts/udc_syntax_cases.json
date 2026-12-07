@@ -93,6 +93,16 @@
       "text": "61()",
       "start": 2,
       "message": "Empty parentheses"
+    },
+    {
+      "text": "5²",
+      "start": 1,
+      "message": "\"²\" is not used in UDC numbers"
+    },
+    {
+      "text": "61٣",
+      "start": 2,
+      "message": "\"٣\" is not used in UDC numbers"
     }
   ],
   "list": {

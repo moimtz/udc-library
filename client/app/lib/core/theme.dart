@@ -34,7 +34,7 @@ const kTooltipDelay = Duration(seconds: 2);
 const kButtonHeight = 28.0;
 
 /// Version shown in "About" (keep it equal to `version:` in pubspec.yaml).
-const kAppVersion = '1.0.0';
+const kAppVersion = '1.1.0';
 
 /// Results: space between "n selected" and the thin bar that separates it from the selection buttons.
 const kSelectionBarGap = 16.0;
@@ -283,30 +283,17 @@ class PaneHeader extends StatelessWidget {
   final IconData icon;
   final String title;
   final List<Widget> actions;
-
-  /// Tapping the header (e.g. the folded search panel opens again); [tooltip] says what it does.
-  final VoidCallback? onTap;
-  final String? tooltip;
-  const PaneHeader(
-      {super.key, required this.icon, required this.title, this.actions = const [], this.onTap, this.tooltip});
+  const PaneHeader({super.key, required this.icon, required this.title, this.actions = const []});
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final faint = cs.onSurfaceVariant.withValues(alpha: 0.6);
-    final bar = _bar(cs, faint);
-    if (onTap == null) return bar;
-    // the colour on the Material, so the tap ripple shows over it
-    final tappable = Material(color: cs.surfaceContainer, child: InkWell(onTap: onTap, child: bar));
-    return tooltip == null ? tappable : Tooltip(message: tooltip!, child: tappable);
-  }
-
-  Widget _bar(ColorScheme cs, Color faint) {
     return Container(
       height: 30,
       padding: const EdgeInsets.only(left: 12, right: 6),
       decoration: BoxDecoration(
-        color: onTap == null ? cs.surfaceContainer : null,
+        color: cs.surfaceContainer,
         border: Border(bottom: BorderSide(color: cs.outlineVariant)),
       ),
       child: IconTheme(

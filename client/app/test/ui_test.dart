@@ -11,6 +11,9 @@ import 'package:udc_library/core/app_state.dart';
 import 'package:udc_library/core/i18n.dart';
 import 'package:udc_library/core/keyboard.dart';
 import 'package:udc_library/core/models.dart';
+import 'package:udc_library/core/query.dart';
+import 'package:udc_library/core/tree_search.dart';
+import 'package:udc_library/core/udc_edit.dart';
 import 'package:udc_library/core/theme.dart';
 import 'package:udc_library/core/udc_notation.dart';
 import 'package:udc_library/core/udc_syntax.dart';
@@ -20,9 +23,13 @@ import 'package:udc_library/screens/item_form.dart';
 import 'package:udc_library/screens/login.dart';
 import 'package:udc_library/screens/settings.dart';
 import 'package:udc_library/screens/trash.dart';
+import 'package:udc_library/widgets/highlight_text.dart';
+import 'package:udc_library/widgets/rich_note.dart';
 import 'package:udc_library/widgets/search_panel.dart';
 import 'package:udc_library/widgets/compact_dropdown.dart';
+import 'package:udc_library/widgets/udc_breakdown.dart';
 import 'package:udc_library/widgets/udc_builder.dart';
+import 'package:udc_library/widgets/udc_help.dart';
 import 'package:udc_library/widgets/udc_tree_view.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -61,6 +68,32 @@ UdcIndex sampleTree() {
   }
   return UdcIndex(nodes);
 }
+
+/// The sample tree plus classes for the analyzer: a pre-composed class and a range.
+UdcIndex builderTree() => UdcIndex([
+      ...sampleTree().byCode.values,
+      node('5', null, 'Mathematics. Natural sciences', ord: 40),
+      node('51', '5', 'Mathematics', ord: 41),
+      node('517', '51', 'Analysis', ord: 42),
+      node('517.2', '517', 'Differential calculus', ord: 43),
+      node('517.3', '517', 'Integral calculus', ord: 44),
+      node('517.9', '517', 'Calculus of variations', ord: 45),
+      node('517.95', '517', 'Disarmament. Permanent, durable peace. Limitation of weapons: atomic; biological; '
+          'zeppelinic. Nonproliferation. Limitation of strategic arms', ord: 45),
+      node('59', '5', 'Zoology', ord: 46),
+      node('592', '59', 'Invertebrates', ord: 47),
+      node('593', '59', 'Protozoa', ord: 48),
+      node('594', '59', 'Mollusca', ord: 49),
+      node('599', '59', 'Mammalia', ord: 49),
+      node('8', null, 'Language. Linguistics. Literature', ord: 50),
+      node('82', '8', 'Literature', ord: 51),
+      node('821', '82', 'Literatures of individual languages', ord: 52),
+      node('821.134.2', '821', 'Spanish literature', ord: 53),
+      node('821.134.2(720)', '821.134.2', 'Spanish literature in Mexico', ord: 54),
+      node('(7)', null, 'North and Central America', ord: 55),
+      node('(72)', '(7)', 'Mexico (region)', ord: 56),
+      node('(720)', '(72)', 'Mexico', ord: 57),
+    ]);
 
 Item sampleItem(int id, {bool manyAuthors = false}) => Item.fromJson({
       'id': id,
@@ -118,6 +151,18 @@ Future<void> setSize(WidgetTester t, Size size) async {
   addTearDown(t.view.resetDevicePixelRatio);
 }
 
+/// A server that never answers the sign-out.
+class _SilentLogoutApi extends ApiClient {
+  _SilentLogoutApi() : super('http://fake', 'abc');
+  bool asked = false;
+
+  @override
+  Future<void> logout() {
+    asked = true;
+    return Completer<void>().future;
+  }
+}
+
 /// A server whose uploads advance only when the test says so (no real time involved).
 class StepUploadApi extends ApiClient {
   StepUploadApi() : super('http://fake');
@@ -160,13 +205,111 @@ class FakeApi extends ApiClient {
 
 void main() {
   test('UDC numbers are split and explained', () {
-    final parts = tokenizeUdc('004.8:61(460)=134.2"18"62-1');
+    final parts = lexUdc('004.8:61(460)=134.2"18"62-1');
     expect(parts.map((p) => p.text), ['004.8', ':', '61', '(460)', '=134.2', '"18"', '62', '-1']);
     final m = explainUdc(sampleTree(), '004.8:61(460.1)', 'en');
     expect(m[0].label, 'Artificial intelligence');
     expect(m[1].label, 'Simple relation');
     expect(m[3].code, '(460)');
-    expect(m[3].exact, false); // (460.1) is more specific than the tree
+    expect(m[3].status, UdcStatus.notInTables); // (460.1) is not in the tree: the meaning of (460), with a warning
+    final r = explainUdc(builderTree(), '517.2/.3', 'en');
+    expect([for (final x in r) '${x.shown} ${x.label}'], ['517.2 Differential calculus', '/.3 Integral calculus']);
+    expect(r[1].range, '517.2 to 517.3');
+    expect(explainUdc(builderTree(), '821.134.2(720)', 'en').single.label, 'Spanish literature in Mexico');
+  });
+
+  /// The lines under a UDC box, top to bottom: (icon, text).
+  List<(IconData, String)> messageLines(WidgetTester t) {
+    final rows = find.descendant(of: find.byType(UdcMessages), matching: find.byType(Row));
+    final out = <(IconData, String, double)>[];
+    for (final e in rows.evaluate()) {
+      final icon = find.descendant(of: find.byWidget(e.widget), matching: find.byType(Icon)).evaluate().first.widget as Icon;
+      final text = find.descendant(of: find.byWidget(e.widget), matching: find.byType(Text)).evaluate().first.widget as Text;
+      out.add((icon.icon!, text.data!, t.getTopLeft(find.byWidget(e.widget)).dy));
+    }
+    out.sort((a, b) => a.$3.compareTo(b.$3));
+    return [for (final x in out) (x.$1, x.$2)];
+  }
+
+  for (final lang in ['en', 'es']) {
+    for (final size in [const Size(1366, 768), const Size(390, 844)]) {
+      final name = '$lang ${size.width.toInt()}';
+      testWidgets('number builder: pre-composed classes and ranges in one line each, $name', (t) async {
+        setUiLang(lang);
+        addTearDown(() => setUiLang('en'));
+        await setSize(t, size);
+        final s = await makeState();
+        s.udc = builderTree();
+        await t.pumpWidget(app(s, const Scaffold(body: UdcBuilder(initial: '821.134.2(720):517.2/.3'))));
+        await t.pump();
+        final rows = find.byType(UdcBreakdown);
+        Finder inRows(String x) => find.descendant(of: rows, matching: find.text(x));
+        expect(inRows('821.134.2(720)'), findsOneWidget);
+        expect(inRows('Spanish literature in Mexico'), findsOneWidget);
+        expect(inRows('(720)'), findsNothing); // not split
+        expect(inRows('/.3'), findsOneWidget);
+        expect(inRows('Integral calculus'), findsOneWidget);
+        expect(inRows('/'), findsNothing); // the sign goes with the end of the range
+        expect(find.byType(UdcMessages), findsOneWidget);
+        expect(messageLines(t), isEmpty); // all real classes
+        expect(t.takeException(), isNull);
+      });
+
+      testWidgets('number builder: malformed in red, not in the tables in amber, errors first, $name', (t) async {
+        setUiLang(lang);
+        addTearDown(() => setUiLang('en'));
+        await setSize(t, size);
+        final s = await makeState();
+        s.udc = builderTree();
+        await t.pumpWidget(app(s, const Scaffold(body: UdcBuilder(initial: '517.99:5.1888888'))));
+        await t.pump();
+        final lines = messageLines(t);
+        expect(lines.map((l) => l.$1), [Icons.error_outline, Icons.warning_amber]);
+        expect(lines[0].$2, startsWith(lang == 'es' ? '5.1888888: notación CDU no válida' : '5.1888888: not valid UDC'));
+        expect(lines[1].$2, contains(lang == 'es' ? 'no está en las tablas' : 'not in the UDC tables'));
+        expect(lines[1].$2, contains('517.9')); // the nearest class
+        // the parts are marked in the breakdown too (the icon, not only the colour)
+        final marks = find.descendant(of: find.byType(UdcBreakdown), matching: find.byType(Icon));
+        expect(marks.evaluate().map((e) => (e.widget as Icon).icon).toSet(), {Icons.error_outline, Icons.warning_amber});
+        expect(t.takeException(), isNull);
+      });
+    }
+  }
+
+  testWidgets('number builder: a syntax error is shown alone; a cancelled notation says what replaces it', (t) async {
+    await setSize(t, const Size(1366, 768));
+    final s = await makeState();
+    s.udc = builderTree();
+    s.cancelledIndex = [CancelledEntry('517.4', 2005, 'Old calculus', ['517.3'])];
+    await t.pumpWidget(app(s, const Scaffold(body: UdcBuilder(initial: '517(460'))));
+    await t.pump();
+    expect(messageLines(t).map((l) => l.$1), [Icons.error_outline]);
+    expect(messageLines(t).single.$2, contains('never closed'));
+    await t.pumpWidget(app(s, const Scaffold(body: UdcBuilder(key: ValueKey(2), initial: '517.4'))));
+    await t.pump();
+    expect(messageLines(t), [(Icons.warning_amber, '517.4: cancelled in UDC (2005); use 517.3')]);
+    expect(find.text('Old calculus'), findsOneWidget); // its old meaning, struck through
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('item form: the UDC field warns without blocking; the card marks the part', (t) async {
+    await setSize(t, const Size(1366, 900));
+    final s = await makeState();
+    s.udc = builderTree();
+    await t.pumpWidget(app(s, Scaffold(body: ItemFormDialog(item: sampleItem(1)))));
+    await t.pump();
+    final field = find.widgetWithText(TextField, 'UDC notation');
+    await t.ensureVisible(field);
+    await t.enterText(field, '517.99 ; 517.2');
+    await t.pump();
+    expect(messageLines(t), [(Icons.warning_amber, '517.99: not in the UDC tables; meaning of the nearest class: 517.9 Calculus of variations')]);
+    await t.enterText(field, '517(');
+    await t.pump();
+    expect(messageLines(t), isEmpty); // the syntax error is the field's own (red, in the box)
+    await t.pumpWidget(app(s, const Scaffold(body: SingleChildScrollView(child: UdcBreakdown('517.99')))));
+    await t.pump();
+    expect(find.byIcon(Icons.warning_amber), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 
   test('UDC syntax: the cases shared with the server (shared/contracts/udc_syntax_cases.json)', () {
@@ -363,6 +506,112 @@ void main() {
     expect(heights.length, 4);
     expect(heights.toSet().length, 1, reason: 'heights: $heights');
     expect(heights.first, 44);
+  });
+
+  testWidgets('sign in: a touch anywhere in a box gives it the cursor (phone)', (t) async {
+    await setSize(t, const Size(390, 844));
+    final s = await makeState();
+    await t.pumpWidget(app(s, const LoginScreen()));
+    await t.pump();
+    final fields = find.byType(EditableText);
+    bool focused(int i) => t.widget<EditableText>(fields.at(i)).focusNode.hasFocus;
+    await t.tap(fields.at(1)); // username
+    await t.pump();
+    expect(focused(1), isTrue);
+    // the margin of the password box, above and left of its line of text: before, that touch was "outside",
+    // took the cursor away and closed the keyboard
+    final box = t.getRect(find.ancestor(of: fields.at(2), matching: find.byType(Container)).first);
+    await t.tapAt(box.topLeft + const Offset(5, 5));
+    await t.pump();
+    expect(focused(2), isTrue);
+    expect(focused(1), isFalse);
+    // the eye keeps its own job and the cursor
+    await t.tap(find.byIcon(Icons.visibility));
+    await t.pump();
+    expect(find.byIcon(Icons.visibility_off), findsOneWidget);
+    expect(focused(2), isTrue);
+  });
+
+  test('UDC search box: a final * always, and wildcards with exact search', () {
+    expect(checkUdcSearch('61*', exact: false), isNull);
+    expect(checkUdcSearch('616*', exact: true), isNull);
+    expect(checkUdcSearch('61?.1', exact: true), isNull);
+    expect(checkUdcSearch('61*(460)', exact: true), isNull);
+    expect(checkUdcSearch('622.341*Fe2O3', exact: false), isNull); // a non-UDC notation, not a wildcard
+    expect(checkUdcSearch('61?.1', exact: false), isNotNull);
+    expect(checkUdcSearch('61((', exact: true), isNotNull);
+  });
+
+  for (final (w, h) in [(1366.0, 900.0), (390.0, 844.0)]) {
+    testWidgets('help: the windows, their examples and their links, $w', (t) async {
+      await setSize(t, Size(w, h));
+      final s = await makeState();
+      s.udc = builderTree();
+      await t.pumpWidget(app(s, Builder(builder: (c) {
+        return Scaffold(
+          body: Center(child: TextButton(onPressed: () => showHelp(c, HelpTopic.library), child: const Text('open'))),
+        );
+      })));
+      await t.tap(find.text('open'));
+      await t.pumpAndSettle();
+      expect(find.text('Searching the library'), findsOneWidget);
+      // the examples: the app's own boxes, and what is found (green tick) or not (red minus)
+      expect(find.byType(SearchBox), findsWidgets);
+      expect(find.byIcon(Icons.check_circle_outline), findsWidgets);
+      expect(find.byIcon(Icons.remove_circle_outline), findsWidgets);
+      expect(find.text('Exact search'), findsWidgets);
+      // `code` is drawn as code, not with its backticks
+      expect(find.byType(InlineCode), findsWidgets);
+      expect(find.textContaining('`'), findsNothing);
+      // at the foot, only the UDC window
+      expect(find.text('Searching the tree'), findsNothing);
+      final list = find.descendant(of: find.byType(Dialog), matching: find.byType(Scrollable)).first;
+      await t.scrollUntilVisible(find.text('UDC numbers'), 300, scrollable: list);
+      await t.tap(find.text('UDC numbers').last);
+      await t.pumpAndSettle();
+      expect(find.descendant(of: find.byType(Dialog), matching: find.text('UDC numbers')), findsOneWidget);
+      expect(find.byType(UdcBreakdown), findsWidgets);
+      // "see Auxiliaries" goes down to its section
+      final scroll = t.state<ScrollableState>(find.descendant(of: find.byType(Dialog), matching: find.byType(Scrollable)).first);
+      expect(scroll.position.pixels, 0);
+      await t.tap(find.text('Auxiliaries').first);
+      await t.pumpAndSettle();
+      expect(scroll.position.pixels, greaterThan(0));
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  testWidgets('notes: signs, notations and tables as code and links', (t) async {
+    final s = await makeState();
+    final opened = <String>[];
+    const note = 'joined by the plus sign (+), the stroke (/) or the colon (:) to 517.2, as in Table 1e. Examples: a';
+    await t.pumpWidget(app(
+        s,
+        Scaffold(
+          body: Builder(
+              builder: (c) => richLine(c, note,
+                  exists: (code) => {'+', '/', ':', '517.2', '(1/9)'}.contains(code), onCode: opened.add)),
+        )));
+    for (final c in ['+', '/', ':', '517.2']) {
+      expect(find.widgetWithText(InlineCode, c), findsOneWidget, reason: c);
+      await t.tap(find.widgetWithText(InlineCode, c));
+    }
+    await t.tap(find.text('Table 1e'));
+    expect(opened, ['+', '/', ':', '517.2', '(1/9)']);
+    expect(find.widgetWithText(InlineCode, 'Examples:'), findsNothing); // the colon of a word is not a sign
+  });
+
+  testWidgets('sign out: at once, even when the server does not answer', (t) async {
+    final s = await makeState();
+    final api = _SilentLogoutApi();
+    s.api = api;
+    await s.prefs.setString('token', 'abc');
+    await s.logout(); // the server's answer never comes
+    expect(s.user, isNull);
+    expect(s.prefs.getString('token'), isNull);
+    expect(api.asked, isTrue);
+    expect(api.token, 'abc'); // told with its own session
+    expect(s.api.token, isNull);
   });
 
   testWidgets('phone search panel: stacked, full width, Search across', (t) async {
@@ -580,22 +829,93 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('search panel folds to its title and opens again', (t) async {
+  for (final lang in ['en', 'es']) {
+    for (final size in [const Size(1366, 768), const Size(390, 844)]) {
+      testWidgets('search panel folds smoothly and opens with the same button, $lang ${size.width.toInt()}',
+          (t) async {
+        setUiLang(lang);
+        addTearDown(() => setUiLang('en'));
+        await setSize(t, size);
+        final s = await makeState();
+        await t.pumpWidget(app(s, const HomeScreen()));
+        await t.pump();
+        final collapse = find.byTooltip(tr('Collapse the search panel'));
+        final expand = find.byTooltip(tr('Expand the search panel'));
+        final clear = find.byTooltip(tr('Clear the search boxes'));
+        final help = find.byTooltip(tr('How to search'));
+        double bodyHeight() => t.getSize(find.byType(SearchPanel)).height;
+        expect(find.byType(SearchBox), findsNWidgets(2));
+        expect(clear, findsOneWidget);
+        expect(help, findsOneWidget);
+        final open = bodyHeight();
+
+        await t.tap(collapse);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 100)); // half way: still there, shorter
+        expect(find.byType(SearchBox), findsNWidgets(2));
+        expect(bodyHeight(), lessThan(open));
+        expect(bodyHeight(), greaterThan(30));
+        await t.pumpAndSettle();
+        expect(find.byType(SearchBox), findsNothing); // only the header
+        expect(clear, findsNothing);
+        expect(help, findsNothing);
+        expect(collapse, findsNothing);
+        expect(expand, findsOneWidget); // the same button, the other icon
+        expect(find.byIcon(Icons.unfold_more), findsOneWidget);
+        expect(bodyHeight(), 30);
+        expect(s.prefs.getBool('search_collapsed'), isTrue); // remembered
+
+        await t.tap(find.text(tr('Search panel').toUpperCase())); // the title does nothing now
+        await t.pumpAndSettle();
+        expect(find.byType(SearchBox), findsNothing);
+
+        await t.tap(expand);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 100));
+        expect(find.byType(SearchBox), findsNWidgets(2));
+        expect(bodyHeight(), lessThan(open));
+        await t.pumpAndSettle();
+        expect(bodyHeight(), open);
+        expect(clear, findsOneWidget);
+        expect(help, findsOneWidget);
+        expect(collapse, findsOneWidget);
+        expect(s.prefs.getBool('search_collapsed'), isFalse);
+        expect(t.takeException(), isNull);
+      });
+    }
+  }
+
+  testWidgets('search panel: "reduce motion" folds at once', (t) async {
     await setSize(t, const Size(1366, 768));
     final s = await makeState();
-    await t.pumpWidget(app(s, const HomeScreen()));
+    await t.pumpWidget(ChangeNotifierProvider.value(
+      value: s,
+      child: MaterialApp(
+        theme: buildTheme(Brightness.light),
+        builder: (context, child) =>
+            MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: true), child: child!),
+        home: const HomeScreen(),
+      ),
+    ));
     await t.pump();
-    expect(find.byType(SearchBox), findsNWidgets(2));
     await t.tap(find.byTooltip('Collapse the search panel'));
     await t.pump();
-    expect(find.byType(SearchBox), findsNothing); // only the title
-    expect(find.byTooltip('Collapse the search panel'), findsNothing); // the button goes with the panel
-    expect(s.prefs.getBool('search_collapsed'), isTrue); // remembered
-    await t.tap(find.text('SEARCH PANEL'));
+    expect(find.byType(SearchBox), findsNothing);
+    expect(find.byTooltip('Clear the search boxes'), findsNothing);
+    await t.tap(find.byTooltip('Expand the search panel'));
     await t.pump();
     expect(find.byType(SearchBox), findsNWidgets(2));
-    expect(find.byTooltip('Collapse the search panel'), findsOneWidget);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('search panel starts folded when it was left folded', (t) async {
+    await setSize(t, const Size(1366, 768));
+    final s = await makeState();
+    s.searchCollapsed = true;
+    await t.pumpWidget(app(s, const HomeScreen()));
+    await t.pump();
+    expect(find.byType(SearchBox), findsNothing);
+    expect(find.byTooltip('Expand the search panel'), findsOneWidget);
   });
 
   Future<bool> keyboardBackAfterResults(WidgetTester t, List<NavigatorObserver> observers) async {
@@ -699,6 +1019,316 @@ void main() {
     await t.tap(find.byIcon(Icons.backspace_outlined));
     await t.pump();
     expect(box(), '004.8:61');
+    expect(t.takeException(), isNull);
+  });
+
+  group('Number builder: the cursor decides where a click goes', () {
+    String ins(String t, int c, String code) => udcInsertClass(t, c, code).text;
+    test('auxiliaries go in the citation order of their term', () {
+      expect(ins('622=111', 5, '(075)'), '622(075)=111'); // the cursor inside =111
+      expect(ins('622=111', 7, '(075)'), '622(075)=111'); // at the end
+      expect(ins('94"19"', 6, '(460)'), '94(460)"19"');
+      expect(ins('616', 3, '(460)'), '616(460)');
+      expect(ins('61(46)', 6, '(460)'), '61(460)'); // the same table: replaced
+      expect(ins('61(460)', 2, '(075)'), '61(460)(075)');
+    });
+    test('a main class replaces the class of the term at the cursor and keeps its auxiliaries', () {
+      final e = udcInsertClass('61(460)"19":53', 1, '62');
+      expect(e.text, '62(460)"19":53');
+      expect(e.cursor, 2);
+      expect(ins('61(460):53', 10, '54'), '61(460):54');
+      expect(ins('62', 2, '62-1'), '62-1'); // a special listed under its class: only the special
+      expect(ins('621.3', 5, '62-1'), '621.3-1');
+      expect(ins('531', 3, '53.08'), '531.08');
+    });
+    test('signs and empty places', () {
+      final a = udcInsertSign('61:62', 2, '+');
+      expect((a.text, a.cursor), ('61+:62', 3));
+      expect(udcEmptySlot(a.text, a.cursor), isTrue);
+      expect(ins(a.text, a.cursor, '63'), '61+63:62');
+      expect(udcInsertSign('61+', 3, ':').text, '61:'); // a sign right after another one replaces it
+      expect(udcInsertSign('61:62', 5, '[').text, '61:[62');
+      expect(udcEmptySlot('61+62', 3), isFalse);
+    });
+    test('remove the part at the cursor; patterns', () {
+      expect(udcBackspace('517.2/.3', 8).text, '517.2/');
+      expect(udcBackspace('61(460)=134.2', 4).text, '61=134.2');
+      expect(udcInsertPattern('811=134.2', 9, '=...-23').text, '811=134.2-23');
+      final p = udcInsertPattern('811', 3, '=...-23');
+      expect((p.text, p.cursor, p.selectEnd), ('811=...-23', 4, 7));
+    });
+  });
+
+  group('tree search (core/tree_search.dart)', () {
+    final tree = builderTree();
+    List<String> find(String q, {Set<String> scope = const {}}) => searchTree(tree, q, 'en', scope: scope).order;
+    test('words, exclusions, phrases, OR, in tree order', () {
+      expect(find('calculus'), ['517.2', '517.3', '517.9']);
+      expect(find('Cálculus -integral'), ['517.2', '517.9']);
+      expect(find('"literature in mexico"'), ['821.134.2(720)']);
+      final r = searchTree(tree, 'integral | spain', 'en');
+      expect(r.order, ['(460)', '517.3']);
+      expect([for (var k = 0; k < r.chips.length; k++) '${r.chips[k]} ${r.chipCounts[k]}'], ['integral 1', 'spain 1']);
+      expect(r.walk(1), ['(460)']);
+      expect(searchTree(tree, 'calculus', 'en').chips, isEmpty); // no OR, no chips
+    });
+    test('chips for the ORs inside an AND, written as typed', () {
+      final r = searchTree(tree, '(Differential OR Integral) -variations', 'en');
+      expect(r.chips, ['Differential', 'Integral']);
+      expect(r.chipCounts, [1, 1]);
+      expect(parseQuery('(Metalurgia OR Química) -aleación*').alternatives.map((x) => x.label()), ['Metalurgia', 'Química']);
+      expect(parseQuery('(a OR b) (c OR d) -(e OR f)').alternatives.map((x) => x.label()), ['a', 'b', 'c', 'd']);
+    });
+    test('AND before OR, parentheses, whole words', () {
+      expect(find('differential calculus OR spain'), ['(460)', '517.2']); // (differential AND calculus) OR spain
+      expect(find('(differential OR integral) calculus'), ['517.2', '517.3']);
+      expect(find('calculus -(differential OR integral)'), ['517.9']);
+      expect(find('calcul'), isEmpty); // whole words only
+      expect(find('calcul*'), ['517.2', '517.3', '517.9']);
+      final r = searchTree(tree, 'differential calculus OR spain', 'en');
+      expect(r.chips, ['differential calculus', 'spain']);
+      expect(r.chipCounts, [1, 1]);
+    });
+    test('numbers: by code, through the analyzer', () {
+      expect(find('517.2/.3'), ['517.2', '517.3']);
+      expect(find('821.134.2(720)'), ['821.134.2(720)']);
+      expect(find('59'), ['59', '592', '593', '594', '599']);
+      final hit = searchTree(tree, '51', 'en').hits['517']!;
+      expect(hit.code, [[0, 2]]);
+    });
+    test('the funnel limits the search to the subdivisions of the classes chosen', () {
+      expect(find('calculus', scope: {'51'}), ['517.2', '517.3', '517.9']);
+      expect(find('calculus', scope: {'8'}), isEmpty);
+      expect(find('a', scope: {'517'}).every((c) => c.startsWith('517.')), isTrue);
+    });
+  });
+
+  testWidgets('number builder search: opens only the way to the match it is on, x of N, keys, chips, funnel',
+      (t) async {
+    await setSize(t, const Size(1366, 900));
+    final s = await makeState();
+    s.udc = builderTree();
+    await t.pumpWidget(app(s, const Scaffold(body: UdcBuilder())));
+    await t.pump();
+    final box = find.byType(EditableText).at(1); // the second box: the tree search
+    await t.enterText(box, 'calculus');
+    await t.pumpAndSettle();
+    expect(find.text('1 of 3'), findsOneWidget);
+    expect(find.textContaining('Differential calculus', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Mathematics', findRichText: true), findsWidgets); // 5 and 51 open: the way down
+    expect(find.textContaining('Zoology', findRichText: true), findsOneWidget); // siblings stay visible
+    expect(find.textContaining('Spanish literature', findRichText: true), findsNothing); // not filtered, only closed
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pumpAndSettle();
+    expect(find.text('2 of 3'), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await t.pumpAndSettle();
+    expect(find.text('1 of 3'), findsOneWidget);
+    await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await t.pumpAndSettle();
+    expect(find.text('3 of 3'), findsOneWidget); // back from the first: the last
+
+    // OR: one chip per term; the ways visited stay open
+    await t.enterText(box, 'integral | spain');
+    await t.pumpAndSettle();
+    expect(find.text('1 of 2'), findsOneWidget);
+    expect(find.textContaining('Iberian Peninsula', findRichText: true), findsOneWidget); // the way to (460)
+    expect(find.textContaining('Integral calculus', findRichText: true), findsNothing); // not visited yet
+    await t.tap(find.byTooltip('Next match (Enter)'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Integral calculus', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Iberian Peninsula', findRichText: true), findsOneWidget); // still open
+    await t.tap(find.textContaining('spain', findRichText: true).last);
+    await t.pumpAndSettle();
+    expect(find.text('1 of 1'), findsOneWidget);
+
+    // funnel: choose 8, the search is limited to it
+    await t.tap(find.byTooltip('Collapse all'));
+    await t.tap(find.byTooltip('Search only inside classes you choose'));
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('Language. Linguistics', findRichText: true));
+    await t.tap(find.byTooltip('Done choosing classes'));
+    await t.pumpAndSettle();
+    await t.enterText(box, 'calculus');
+    await t.pumpAndSettle();
+    expect(find.text('No matches'), findsOneWidget);
+    expect(find.byIcon(Icons.filter_alt), findsWidgets); // the class chosen is marked in the tree
+    await t.tap(find.descendant(of: find.byType(SearchBox).at(1), matching: find.byIcon(Icons.close)).first);
+    await t.pumpAndSettle();
+    expect(find.text('1 of 3'), findsOneWidget); // the whole tree again
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('breakdown: the classes a range goes through, faint; dates and forms after "+"', (t) async {
+    await setSize(t, const Size(1366, 768));
+    final s = await makeState();
+    s.udc = builderTree();
+    await t.pumpWidget(app(s, const Scaffold(body: SingleChildScrollView(child: UdcBreakdown('592/599')))));
+    await t.pump();
+    expect(find.text('593'), findsOneWidget);
+    expect(find.text('Mollusca'), findsOneWidget);
+    expect(find.text('/599'), findsOneWidget);
+    final m = explainUdc(s.udc, '94"19999999"', 'en');
+    expect(m.last.message(s.udc, 'en'), startsWith('"19999999": not a valid date'));
+    final f = explainUdc(s.udc, '61+(4)', 'en'); // a place: fine
+    expect(f.last.status, UdcStatus.exact);
+    final g = explainUdc(UdcIndex([...s.udc.byCode.values, node('(075)', null, 'Textbooks', ord: 90)]), '61+(075)', 'en');
+    expect(g.last.message(s.udc, 'en'), '(075) after "+" is left without a class; did you mean 61(075)?');
+  });
+
+  testWidgets('number builder search: keys after a chip, the funnel keeps the place, one click to type', (t) async {
+    await setSize(t, const Size(1366, 900));
+    final s = await makeState();
+    s.udc = builderTree();
+    await t.pumpWidget(app(s, const Scaffold(body: UdcBuilder())));
+    await t.pump();
+    final box = find.byType(EditableText).at(1);
+    await t.enterText(box, 'calculus OR mathematics');
+    await t.pumpAndSettle();
+    expect(find.text('1 of 5'), findsOneWidget); // 5, 51, 517.2, 517.3, 517.9
+    await t.tap(find.textContaining('calculus  3', findRichText: true)); // the chip
+    await t.pumpAndSettle();
+    expect(find.text('1 of 3'), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown); // the focus is not in the box any more
+    await t.pumpAndSettle();
+    expect(find.text('2 of 3'), findsOneWidget);
+    await t.tap(find.textContaining('All  5', findRichText: true));
+    await t.pumpAndSettle();
+    expect(find.text('4 of 5'), findsOneWidget); // still on 517.3
+
+    // choosing classes with the funnel does not send the walk back to the first match
+    await t.tap(find.byTooltip('Search only inside classes you choose'));
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('Analysis', findRichText: true));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Done choosing classes'));
+    await t.pumpAndSettle();
+    expect(find.text('2 of 3'), findsOneWidget); // 517.2, 517.3, 517.9: still on 517.3
+
+    // one click in the box (its long text cut with "...") is enough to type * and "
+    await t.enterText(box, List.filled(30, 'calculus').join(' '));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Collapse all')); // the focus goes out of the box
+    await t.pumpAndSettle();
+    expect(find.descendant(of: find.byType(SearchBox).at(1), matching: find.byType(Opacity)).evaluate()
+        .any((e) => (e.widget as Opacity).opacity == 0), isTrue); // cut: the text drawn with "..." on top
+    await t.pumpAndSettle();
+    await t.tap(box);
+    await t.pump();
+    expect(t.widget<EditableText>(box).focusNode.hasFocus, isTrue);
+    t.testTextInput.enterText('calc* "integral calculus"');
+    await t.pumpAndSettle();
+    expect(t.widget<EditableText>(box).controller.text, 'calc* "integral calculus"');
+    expect(find.text('1 of 1'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('the class window paints the terms of the search it was opened from', (t) async {
+    final s = await makeState();
+    await t.pumpWidget(app(
+        s,
+        Scaffold(
+          body: SearchMarks(
+            patterns: [for (final x in parseQuery('quimica OR "estado solido"').terms()) x.wordRegExp],
+            child: Builder(builder: (context) => richLine(context, 'Química del estado sólido; químicas aparte.')),
+          ),
+        )));
+    await t.pump();
+    final rich = t.widget<RichText>(find.byType(RichText).first);
+    final painted = <String>[];
+    rich.text.visitChildren((span) {
+      if (span is TextSpan && span.style?.backgroundColor != null) painted.add(span.text ?? '');
+      return true;
+    });
+    expect(painted, ['Química', 'estado sólido']); // whole words: not "químicas"
+  });
+
+  for (final size in [const Size(1366, 900), const Size(390, 844)])
+  testWidgets('tree search: the current match is shown even at the end of a long name, ${size.width.toInt()}',
+      (t) async {
+    await setSize(t, size);
+    final s = await makeState();
+    s.udc = builderTree();
+    await t.pumpWidget(app(s, const Scaffold(body: UdcBuilder())));
+    await t.pump();
+    await t.enterText(find.byType(EditableText).at(1), 'zeppelinic');
+    await t.pumpAndSettle();
+    expect(find.text('1 of 1'), findsOneWidget);
+    final row = find.textContaining('…', findRichText: true);
+    expect(row, findsOneWidget);
+    // the name as usual until almost the end of the row, then "…" and the word found
+    final plain = t.widget<RichText>(row).text.toPlainText();
+    expect(plain, startsWith(size.width > 1000 ? '517.95  Disarmament. Permanent, durable peace' : '517.95  D'));
+    expect(plain, endsWith('… zeppelinic'));
+    final painted = <String>[];
+    t.widget<RichText>(row).text.visitChildren((span) {
+      if (span is TextSpan && span.style?.backgroundColor != null) painted.add(span.text ?? '');
+      return true;
+    });
+    expect(painted, ['zeppelinic']);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('phone: "x of N" and the arrows on the line of the chips, on the right', (t) async {
+    await setSize(t, const Size(390, 844));
+    final s = await makeState();
+    s.udc = builderTree();
+    await t.pumpWidget(app(s, const Scaffold(body: UdcBuilder())));
+    await t.pump();
+    await t.enterText(find.byType(EditableText).at(1), 'integral OR spain OR zoology OR mammalia OR mollusca');
+    await t.pumpAndSettle();
+    final counter = find.text('1 of 5');
+    final all = find.textContaining('All  5', findRichText: true);
+    expect(t.getTopLeft(counter).dy, closeTo(t.getTopLeft(all).dy, 8)); // the first line of the chips
+    expect(t.getTopLeft(counter).dx, greaterThan(t.getTopLeft(all).dx));
+    expect(t.getTopRight(find.byTooltip('Next match (Enter)')).dx, closeTo(390 - 10, 4)); // at the right margin
+    final box = t.getSize(find.byType(SearchBox).at(1)).width;
+    expect(box, closeTo(390 - 20, 1)); // the box keeps the whole width
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('the first time the app opens in the language of the system, if it has it', (t) async {
+    addTearDown(t.platformDispatcher.clearLocaleTestValue);
+    Future<String> firstStart(Locale system, [Map<String, Object> saved = const {}]) async {
+      t.platformDispatcher.localeTestValue = system;
+      SharedPreferences.setMockInitialValues(saved);
+      setUiLang('en');
+      await t.runAsync(AppState().init);
+      return uiLang;
+    }
+
+    expect(await firstStart(const Locale('es', 'MX')), 'es');
+    expect(await firstStart(const Locale('de', 'DE')), 'en'); // not translated: English
+    expect(await firstStart(const Locale('es', 'MX'), {'ui_lang': 'en'}), 'en'); // chosen in Settings: kept
+    setUiLang('en');
+  });
+
+  for (final size in [const Size(1366, 900), const Size(390, 844)])
+  testWidgets('search box icons evenly spaced; "x of N" centred with its arrows, ${size.width.toInt()}', (t) async {
+    await setSize(t, size);
+    final s = await makeState();
+    s.udc = builderTree();
+    await t.pumpWidget(app(s, const Scaffold(body: UdcBuilder(initial: '61('))));
+    await t.pump();
+    await t.enterText(find.byType(EditableText).at(1), 'calculus');
+    await t.pumpAndSettle();
+    // the arrows and "1 of 3" share their centre line
+    final mid = t.getCenter(find.text('1 of 3')).dy;
+    expect(t.getCenter(find.byIcon(Icons.keyboard_arrow_up)).dy, closeTo(mid, 1));
+    expect(t.getCenter(find.byIcon(Icons.keyboard_arrow_down)).dy, closeTo(mid, 1));
+    // the funnel and the clear button of the tree search: the same gap between them as to the edge of the box
+    final box = find.byType(SearchBox).at(1);
+    final funnel = t.getRect(find.descendant(of: box, matching: find.byIcon(Icons.filter_alt_outlined)));
+    final clear = t.getRect(find.descendant(of: box, matching: find.byIcon(Icons.clear)));
+    final edge = t.getRect(box).right - 1; // inside the border
+    expect(clear.left - funnel.right, closeTo(edge - clear.right, 1.5));
+    // the number box: the error mark and clear, evenly spaced too
+    final number = find.byType(SearchBox).first;
+    final err = t.getRect(find.descendant(of: number, matching: find.byIcon(Icons.error_outline)));
+    final x = t.getRect(find.descendant(of: number, matching: find.byIcon(Icons.clear)));
+    expect(x.left - err.right, closeTo(t.getRect(number).right - 1 - x.right, 1.5));
     expect(t.takeException(), isNull);
   });
 }

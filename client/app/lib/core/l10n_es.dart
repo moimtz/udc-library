@@ -155,7 +155,11 @@ const es = <String, String>{
   'Now click the class to add': 'Ahora haz clic en la clase que quieres añadir',
   'Find in the tree (number or name)': 'Buscar en el árbol (número o nombre)',
   'Meaning of the broader class {c}': 'Significado de la clase más amplia {c}',
-  'How to build and search UDC numbers': 'Cómo construir y buscar números CDU',
+  'Searching the library': 'Buscar en la biblioteca',
+  'Searching the tree': 'Buscar en el árbol',
+  'UDC numbers': 'Números CDU',
+  'Example': 'Ejemplo',
+  'Examples': 'Ejemplos',
   'Addition (coordination)': 'Adición (coordinación)',
   'Consecutive extension': 'Extensión consecutiva',
   'Simple relation': 'Relación simple',
@@ -168,6 +172,38 @@ const es = <String, String>{
   'general characteristics': 'características generales',
   'form': 'forma',
   'ethnic grouping, nationality': 'grupo étnico, nacionalidad',
+  'name (A/Z)': 'nombre (A/Z)',
+  'non-UDC notation': 'notación ajena a la CDU',
+  '{a} to {b}': 'de {a} a {b}',
+  'Range: {r}': 'Rango: {r}',
+  'Combined with {c} {l}': 'Combinado con {c} {l}',
+  '... and {n} more': '... y {n} más',
+  'Remove the part at the cursor': 'Quitar la parte del cursor',
+  'whole words · chemist* (and endings) · "a phrase" · a OR b · -exclude · (a OR b) c · 61 · 821.134.2(720)':
+      'palabras enteras · quími* (y terminaciones) · "una frase" · a OR b · -excluir · (a OR b) c · 61 · '
+          '821.134.2(720)',
+  'Done choosing classes': 'Terminar de elegir clases',
+  'Search only inside classes you choose': 'Buscar solo dentro de las clases que elijas',
+  'No matches': 'Sin coincidencias',
+  '{x} of {n}': '{x} de {n}',
+  'Previous match (Shift+Enter)': 'Coincidencia anterior (Mayús+Intro)',
+  'Next match (Enter)': 'Coincidencia siguiente (Intro)',
+  'Click the classes to search in (again to remove one). Press the funnel to finish.':
+      'Haz clic en las clases donde buscar (otra vez para quitar una). Pulsa el embudo para terminar.',
+  'All': 'Todo',
+  'Search the whole tree': 'Buscar en todo el árbol',
+  '{t}: not valid UDC notation (a point goes after every three digits: 517.2, 821.134.2)':
+      '{t}: notación CDU no válida (el punto va cada tres cifras: 517.2, 821.134.2)',
+  '{t}: the end of a range needs its start before "/" (517.2/.3)':
+      '{t}: el final de un rango necesita su inicio antes de "/" (517.2/.3)',
+  '{t}: not in the UDC tables': '{t}: no está en las tablas de la CDU',
+  '{t}: not a valid date (a year has up to four digits, then month and day: "1939.09.01")':
+      '{t}: no es una fecha válida (el año tiene hasta cuatro cifras; luego mes y día: "1939.09.01")',
+  '{t} after "+" is left without a class; did you mean {s}?': '{t} después de "+" queda sin clase; ¿querías {s}?',
+  '{t}: not in the UDC tables; meaning of the nearest class: {c}':
+      '{t}: no está en las tablas de la CDU; significado de la clase más cercana: {c}',
+  '{t}: cancelled in UDC ({y}), with no replacement': '{t}: cancelada en la CDU ({y}), sin reemplazo',
+  '{t}: cancelled in UDC ({y}); use {r}': '{t}: cancelada en la CDU ({y}); usa {r}',
   'place': 'lugar',
   'main number': 'número principal',
 

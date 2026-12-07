@@ -1,7 +1,7 @@
 """Normalisation helpers, type conversion and UDC node resolution (no HTTP)."""
 from library_server import catalog
 from library_server.library import items as lib
-from udc_core import notation
+from udc_core import analyze as notation
 
 
 def test_parse_date():

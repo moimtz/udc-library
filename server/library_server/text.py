@@ -3,6 +3,8 @@ import re
 import string
 import unicodedata
 
+from udc_core.query import fold  # noqa: F401  (the folding is shared with the app: udc_core/query.py)
+
 # Words skipped in citation keys (compared after transliteration to ASCII).
 STOP_WORDS = {
     # English
@@ -36,17 +38,6 @@ def to_ascii(s: str) -> str:
         return anyascii(s)
     except ImportError:
         return strip_accents(s)
-
-
-def fold(s: str) -> str:
-    """Lower-case and remove accents while keeping the exact same length, so
-    match offsets found in the folded text are valid in the original text."""
-    out = []
-    for ch in s:
-        base = unicodedata.normalize("NFD", ch)[0]
-        low = base.lower()
-        out.append(low if len(low) == 1 else base)
-    return "".join(out)
 
 
 def make_citekey(first_creator: str, title: str, year: int | None, words: int = 3) -> str:

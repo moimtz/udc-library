@@ -23,7 +23,8 @@ import 'udc_help.dart';
 /// When the pane is wide enough ([naturalWidth]) the UDC group and the text group go side by side. Both boxes search
 /// freely by default (see server/search.py and the help); "Search" with everything empty = the whole library.
 /// [onSearched] runs after a search is started (the phone uses it to slide to the results).
-/// (fold) folds the panel down to its title (AppState.searchCollapsed, remembered); tapping the title opens it.
+/// (fold) is a toggle: it folds the panel down to its title and opens it again (AppState.searchCollapsed,
+/// remembered). The body slides closed and open, and (clear) (?) slide away to the right (see _Fold).
 ///
 /// Phone (screen narrower than kWideLayout): everything stacked and as wide as the screen, with the name of
 /// each box on its border (Material calls it an "outlined text field" with a floating label), and "Search"
@@ -85,31 +86,51 @@ class SearchPanel extends StatelessWidget {
       if (n != null) s.udcController.text = n;
     }
 
-    // Folded: only the title; tapping it opens the panel again (and brings back the fold button).
-    if (s.searchCollapsed) {
-      return PaneHeader(
-        icon: Icons.search,
-        title: tr('Search panel'),
-        tooltip: tr('Expand the search panel'),
-        onTap: () => s.setSearchCollapsed(false),
-      );
-    }
     final faint = cs.onSurfaceVariant.withValues(alpha: 0.6);
-    final header = PaneHeader(icon: Icons.search, title: tr('Search panel'), actions: [
-      SmallIconButton(icon: Icons.restart_alt, tooltip: tr('Clear the search boxes'), onPressed: s.resetSearch),
-      SmallIconButton(
-        icon: Icons.help_outline,
-        tooltip: tr('How to search'),
-        onPressed: () => showUdcHelp(context, searchFirst: true),
-      ),
-      // the same button as "Collapse all" of the UDC tree
-      SmallIconButton(
-        icon: Icons.unfold_less,
-        tooltip: tr('Collapse the search panel'),
-        color: faint,
-        onPressed: () => s.setSearchCollapsed(true),
-      ),
-    ]);
+    final folded = s.searchCollapsed;
+    // The header stays in both states. Clear and Help slide to the right and fade out while the panel folds
+    // (they come back the same way); the fold button stays in its place and switches its icon.
+    Widget header(Animation<double> open) => PaneHeader(icon: Icons.search, title: tr('Search panel'), actions: [
+          if (!(folded && open.isDismissed))
+            IgnorePointer(
+              ignoring: folded,
+              child: FadeTransition(
+                opacity: open,
+                child: SlideTransition(
+                  position: Tween(begin: const Offset(0.5, 0), end: Offset.zero).animate(open),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    SmallIconButton(
+                        icon: Icons.restart_alt, tooltip: tr('Clear the search boxes'), onPressed: s.resetSearch),
+                    SmallIconButton(
+                      icon: Icons.help_outline,
+                      tooltip: tr('How to search'),
+                      onPressed: () => showHelp(context, HelpTopic.library),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+          // the same icons as "Collapse all" of the UDC tree
+          SmallIconButton(
+            icon: folded ? Icons.unfold_more : Icons.unfold_less,
+            tooltip: folded ? tr('Expand the search panel') : tr('Collapse the search panel'),
+            color: faint,
+            onPressed: () => s.setSearchCollapsed(!folded),
+          ),
+        ]);
+    // header + body; the body slides closed / open under the header (nothing is built once it is closed)
+    Widget panel(Widget body) => _Fold(
+          open: !folded,
+          builder: (context, open) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              header(open),
+              if (!(folded && open.isDismissed))
+                ClipRect(child: SizeTransition(sizeFactor: open, alignment: Alignment.topCenter, child: body)),
+            ],
+          ),
+        );
     final extras = <Widget>[
       if (s.searchError != null)
         Padding(
@@ -133,16 +154,14 @@ class SearchPanel extends StatelessWidget {
     // ---------------------------------------------------------------- phone: stacked, full width
     if (MediaQuery.sizeOf(context).width < kWideLayout) {
       const h = kPhoneSearchBoxHeight; // only the boxes of this panel
-      return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        header,
-        Padding(
+      return panel(Padding(
           padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
               Expanded(
                 child: SearchBox(
                   controller: s.udcController,
-                  validator: checkUdcSyntax,
+                  validator: (t) => checkUdcSearch(t, exact: s.udcExact),
                   label: tr('UDC number'),
                   hints: udcHints,
                   height: h,
@@ -154,7 +173,7 @@ class SearchPanel extends StatelessWidget {
               SquareIconButton(
                   icon: Icons.account_tree_outlined, tooltip: tr('Number builder (UDC tree)'), size: h, onPressed: builder),
             ]),
-            SyntaxLine(s.udcController),
+            SyntaxLine(s.udcController, check: (t) => checkUdcSearch(t, exact: s.udcExact)),
             const SizedBox(height: 4),
             _Check(tr('Exact search'), s.udcExact, (v) => s.setSearchOption(udcExact: v)),
             _Check(tr('Include cancelled numbers'), s.includeCancelled, (v) => s.setSearchOption(includeCancelled: v)),
@@ -179,8 +198,7 @@ class SearchPanel extends StatelessWidget {
             ),
             ...extras,
           ]),
-        ),
-      ]);
+        ));
     }
 
     Widget label(String t, double w) => SizedBox(
@@ -206,7 +224,7 @@ class SearchPanel extends StatelessWidget {
             label(tr('UDC number'), lw),
             box(SearchBox(
               controller: s.udcController,
-              validator: checkUdcSyntax,
+              validator: (t) => checkUdcSearch(t, exact: s.udcExact),
               hints: udcHints,
               onSubmitted: search,
               style: const TextStyle(fontSize: kFsBody, fontFamily: 'monospace', fontWeight: FontWeight.w600),
@@ -218,7 +236,7 @@ class SearchPanel extends StatelessWidget {
               onPressed: builder,
             ),
           ]),
-          under(SyntaxLine(s.udcController), lw),
+          under(SyntaxLine(s.udcController, check: (t) => checkUdcSearch(t, exact: s.udcExact)), lw),
           const SizedBox(height: 3),
           under(_Check(tr('Exact search'), s.udcExact, (v) => s.setSearchOption(udcExact: v)), lw),
           under(
@@ -252,9 +270,7 @@ class SearchPanel extends StatelessWidget {
           Row(children: [label(tr('Field'), lw), box(const _FieldPicker())]),
         ]);
 
-    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      header,
-      Padding(
+    return panel(Padding(
         padding: const EdgeInsets.symmetric(horizontal: margin, vertical: 10),
         child: LayoutBuilder(builder: (context, c) {
           // "Text" next to the tree button when it fits (the margins are already outside c.maxWidth)
@@ -275,9 +291,58 @@ class SearchPanel extends StatelessWidget {
             for (final e in extras) Padding(padding: EdgeInsets.only(left: m.stackLabel), child: e),
           ]);
         }),
-      ),
-    ]);
+      ));
   }
+}
+
+/// Drives the fold of the search panel: [builder] gets an animation that goes to 1 when [open] and to 0 when
+/// folded, with the timing of the side panel (home.dart, openResultsPage). With "reduce motion" it jumps.
+class _Fold extends StatefulWidget {
+  final bool open;
+  final Widget Function(BuildContext context, Animation<double> open) builder;
+  const _Fold({required this.open, required this.builder});
+
+  @override
+  State<_Fold> createState() => _FoldState();
+}
+
+class _FoldState extends State<_Fold> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 260),
+    reverseDuration: const Duration(milliseconds: 220),
+    value: widget.open ? 1 : 0,
+  );
+  late final _curve = CurvedAnimation(parent: _c, curve: Curves.easeOutCubic);
+
+  // rebuilt only when the animation starts or ends (the closed body is left out); the frames in between are drawn
+  // by the transitions alone
+  @override
+  void initState() {
+    super.initState();
+    _c.addStatusListener((_) => setState(() {}));
+  }
+
+  @override
+  void didUpdateWidget(_Fold old) {
+    super.didUpdateWidget(old);
+    if (old.open == widget.open) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _c.value = widget.open ? 1 : 0;
+    } else {
+      widget.open ? _c.forward() : _c.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _curve);
 }
 
 /// A search box drawn by the app (same frame as "Field"): a borderless text field centred inside a rounded
@@ -288,6 +353,10 @@ class SearchPanel extends StatelessWidget {
 /// replaces it, and only what was typed stays (in the normal colour). [controller] never contains the example:
 /// the search sees an empty box.
 /// [label] (phone): the name of the box, written on its border.
+/// [controller] also follows the cursor (its selection), so whoever owns it knows where the person left it.
+/// [onKey]: keys the owner handles before the text field (true = handled), e.g. Enter / Shift+Enter / arrows.
+/// [trailing]: widgets inside the frame, before the clear button. With them, a text too long for its room ends with
+/// "..." while the box does not have the focus.
 class SearchBox extends StatefulWidget {
   final TextEditingController controller;
   final List<String> hints;
@@ -296,6 +365,8 @@ class SearchBox extends StatefulWidget {
   final String? label;
   final double height;
   final UdcSyntaxError? Function(String text)? validator; // UDC boxes: red frame and a warning while wrong
+  final bool Function(KeyEvent event)? onKey;
+  final List<Widget> trailing;
   const SearchBox({
     super.key,
     required this.controller,
@@ -305,6 +376,8 @@ class SearchBox extends StatefulWidget {
     this.label,
     this.height = kControlHeight,
     this.validator,
+    this.onKey,
+    this.trailing = const [],
   });
 
   @override
@@ -322,6 +395,8 @@ class SearchBoxState extends State<SearchBox> {
   void initState() {
     super.initState();
     _focus.addListener(() => setState(() {}));
+    _focus.onKeyEvent = (node, e) =>
+        widget.onKey != null && !_example && widget.onKey!(e) ? KeyEventResult.handled : KeyEventResult.ignored;
     widget.controller.addListener(_fromOutside);
     _box.addListener(_toOutside);
     _fromOutside();
@@ -340,7 +415,7 @@ class SearchBoxState extends State<SearchBox> {
       if (!_example) _showExample();
       return;
     }
-    if (_example || _box.text != v.text) {
+    if (_example || _box.text != v.text || (v.selection.isValid && _box.selection != v.selection)) {
       _example = false;
       _box.value = v;
       if (mounted) setState(() {});
@@ -350,7 +425,7 @@ class SearchBoxState extends State<SearchBox> {
   /// What the person typed goes to the search state (never the example).
   void _toOutside() {
     if (_example) return;
-    if (widget.controller.text != _box.text) widget.controller.value = _box.value;
+    if (widget.controller.value != _box.value) widget.controller.value = _box.value; // the text, or the cursor
     if (_box.text.isEmpty) {
       _showExample();
     } else if (mounted) {
@@ -376,6 +451,39 @@ class SearchBoxState extends State<SearchBox> {
     return TextEditingValue(text: typed, selection: TextSelection.collapsed(offset: typed.length));
   }
 
+  /// The text field. With [SearchBox.trailing], a text that does not fit ends with "..." while the box does not have
+  /// the focus: the same text drawn on top (taps go through to the field, which takes the focus).
+  Widget _field(TextStyle style, bool focused) {
+    final field = TextField(
+      controller: _box,
+      focusNode: _focus,
+      onSubmitted: (_) => widget.onSubmitted(),
+      textInputAction: TextInputAction.search,
+      inputFormatters: [TextInputFormatter.withFunction(_format)],
+      style: style,
+      decoration: const InputDecoration.collapsed(hintText: null),
+    );
+    // Always the same widgets around the field, whatever the state: if they changed when the focus comes or goes,
+    // Flutter would build a new field, which loses the focus (a second click was needed) and the keys typed.
+    return LayoutBuilder(builder: (context, c) {
+      var cut = false;
+      if (widget.trailing.isNotEmpty && !focused && !_example && _box.text.isNotEmpty) {
+        final tp = TextPainter(
+            text: TextSpan(text: _box.text, style: style),
+            textDirection: TextDirection.ltr,
+            textScaler: MediaQuery.textScalerOf(context),
+            maxLines: 1)
+          ..layout();
+        cut = tp.width > c.maxWidth;
+      }
+      return Stack(alignment: Alignment.centerLeft, children: [
+        Opacity(opacity: cut ? 0 : 1, child: field),
+        if (cut)
+          IgnorePointer(child: Text(_box.text, maxLines: 1, overflow: TextOverflow.ellipsis, style: style)),
+      ]);
+    });
+  }
+
   @override
   void dispose() {
     widget.controller.removeListener(_fromOutside);
@@ -394,7 +502,8 @@ class SearchBoxState extends State<SearchBox> {
         : widget.style.copyWith(height: 1.2, color: cs.onSurface); // what the person types: full colour
     final frame = Container(
       height: widget.height,
-      padding: const EdgeInsets.only(left: 10, right: 2),
+      // the icons at the right (error, funnel, clear) evenly spaced, the last one as far from the edge
+      padding: EdgeInsets.only(left: 10, right: (boxIconSlot(context) - kBoxIcon) / 2),
       decoration: BoxDecoration(
         color: cs.surfaceContainerLowest,
         border: Border.all(
@@ -402,33 +511,33 @@ class SearchBoxState extends State<SearchBox> {
         borderRadius: BorderRadius.circular(kRadius),
       ),
       child: Row(children: [
-        Expanded(
-          child: TextField(
-            controller: _box,
-            focusNode: _focus,
-            onSubmitted: (_) => widget.onSubmitted(),
-            textInputAction: TextInputAction.search,
-            inputFormatters: [TextInputFormatter.withFunction(_format)],
-            style: style,
-            decoration: const InputDecoration.collapsed(hintText: null),
-          ),
-        ),
+        Expanded(child: _field(style, focused)),
         if (error != null)
-          Tooltip(message: error.text, child: Icon(Icons.error_outline, size: 16, color: cs.error)),
+          SizedBox(
+            width: boxIconSlot(context),
+            child: Center(
+                child: Tooltip(message: error.text, child: Icon(Icons.error_outline, size: kBoxIcon, color: cs.error))),
+          ),
+        ...widget.trailing,
         _ClearButton(widget.controller),
       ]),
     );
     final label = widget.label;
-    return label == null ? frame : OnBorderLabel(label: label, focused: focused, child: frame);
+    return label == null
+        ? frame
+        : OnBorderLabel(label: label, focused: focused, fill: cs.surfaceContainerLowest, child: frame);
   }
 }
 
-/// The name of a box written on its top border, as in Material's outlined text fields.
+/// The name of a box written on its top border, as in Material's outlined text fields: the border stops where the
+/// name is. [fill]: the colour inside the box, which covers the line there (the box's own background; without
+/// one, the screen's). Nothing else is painted behind the name, so it sits on whatever is around the box.
 class OnBorderLabel extends StatelessWidget {
   final String label;
   final bool focused;
+  final Color? fill;
   final Widget child;
-  const OnBorderLabel({super.key, required this.label, required this.focused, required this.child});
+  const OnBorderLabel({super.key, required this.label, required this.focused, this.fill, required this.child});
 
   @override
   Widget build(BuildContext context) {
@@ -438,13 +547,25 @@ class OnBorderLabel extends StatelessWidget {
       Positioned(
         left: 8,
         top: -8,
-        child: Container(
-          color: Theme.of(context).scaffoldBackgroundColor,
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text(label,
-              style: TextStyle(
-                  fontSize: kFsTiny, fontWeight: FontWeight.w600, color: focused ? cs.primary : cs.onSurfaceVariant)),
-        ),
+        child: Stack(children: [
+          // the gap in the border: a strip as thick as the line (focused: 1.6), over it
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 7,
+            height: 2.5,
+            child: ColoredBox(color: fill ?? Theme.of(context).scaffoldBackgroundColor),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(label,
+                style: TextStyle(
+                    fontSize: kFsTiny,
+                    height: 16 / kFsTiny, // the line of the border crosses the middle of the name
+                    fontWeight: FontWeight.w600,
+                    color: focused ? cs.primary : cs.onSurfaceVariant)),
+          ),
+        ]),
       ),
     ]);
   }
@@ -463,16 +584,31 @@ class PanelSizes {
   double get natural => SearchPanel.margin + udcGroup + SearchPanel.groupGap + textGroup + SearchPanel.margin;
 }
 
+/// The syntax of the UDC box of the search: a number, where a final `*` is also accepted (it means the same:
+/// subdivisions are found anyway) and, with exact search, `*` and `?` are wildcards (anything, one character).
+UdcSyntaxError? checkUdcSearch(String text, {required bool exact}) {
+  var t = text.trimRight();
+  while (t.endsWith('*')) {
+    t = t.substring(0, t.length - 1);
+  }
+  if (exact) {
+    // a * before a letter or digit introduces a non-UDC notation (622*Fe2O3): that one stays
+    t = t.replaceAll('?', '0').replaceAll(RegExp(r'\*(?![\p{L}\p{N}])', unicode: true), '');
+  }
+  return checkUdcSyntax(t);
+}
+
 /// The syntax error of a UDC box, in red under it; nothing while the number is fine.
 class SyntaxLine extends StatelessWidget {
   final TextEditingController controller;
-  const SyntaxLine(this.controller, {super.key});
+  final UdcSyntaxError? Function(String text) check;
+  const SyntaxLine(this.controller, {super.key, this.check = checkUdcSyntax});
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<TextEditingValue>(
         valueListenable: controller,
         builder: (context, v, _) {
-          final e = checkUdcSyntax(v.text);
+          final e = check(v.text);
           if (e == null) return const SizedBox.shrink();
           return Padding(
             padding: const EdgeInsets.only(top: 3, left: 2),
@@ -494,15 +630,37 @@ class _ClearButton extends StatelessWidget {
         valueListenable: ctl,
         builder: (_, v, __) => v.text.isEmpty
             ? const SizedBox.shrink()
-            : IconButton(
-                tooltip: tr('Clear'),
-                onPressed: ctl.clear,
-                iconSize: 15,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints.tightFor(width: 24, height: 24),
-                icon: Icon(Icons.clear, color: Theme.of(context).colorScheme.onSurfaceVariant),
-              ),
+            : BoxIconButton(icon: Icons.clear, tooltip: tr('Clear'), onPressed: ctl.clear),
       );
+}
+
+/// Size of the icons inside a search box (the error mark, the funnel, clear).
+const kBoxIcon = 15.0;
+
+/// The room of each of those icons: compact on a computer, a finger wide on a phone.
+double boxIconSlot(BuildContext context) => MediaQuery.sizeOf(context).width < kWideLayout ? 26 : 20;
+
+/// An icon button inside a search box ([SearchBox.trailing]): all of the same size, evenly spaced.
+class BoxIconButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final Color? color;
+  const BoxIconButton({super.key, required this.icon, required this.tooltip, this.onPressed, this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final slot = boxIconSlot(context);
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      iconSize: kBoxIcon,
+      padding: EdgeInsets.zero,
+      constraints: BoxConstraints.tightFor(width: slot, height: slot),
+      style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+      icon: Icon(icon, color: color ?? Theme.of(context).colorScheme.onSurfaceVariant),
+    );
+  }
 }
 
 /// Small check box with its text (both clickable).

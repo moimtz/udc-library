@@ -13,6 +13,7 @@ import 'i18n.dart';
 import 'models.dart';
 import 'notify.dart';
 import 'theme.dart';
+import 'udc_notation.dart';
 import 'uploads.dart';
 
 class AppState extends ChangeNotifier {
@@ -44,7 +45,7 @@ class AppState extends ChangeNotifier {
   /// null = the width of the search panel itself (SearchPanel.naturalWidth). Double-click the divider to go back.
   double? treeWidth;
 
-  /// The search panel folded down to its title (the button next to (?); tap the title to open it again).
+  /// The search panel folded down to its title (the fold / unfold button next to (?)).
   bool searchCollapsed = false;
 
   // server data
@@ -92,7 +93,8 @@ class AppState extends ChangeNotifier {
       themeMode = ThemeMode.values.firstWhere((m) => m.name == themeName,
           orElse: () => ThemeMode.system);
       palette = paletteById(prefs.getString('palette'));
-      // up to v0.1 the language was 'udc_lang' (tree only)
+      // up to v0.1 the language was 'udc_lang' (tree only). The first time, the system's language when the app has
+      // it, else English; the person can choose another one in Settings.
       setUiLang(prefs.getString('ui_lang') ?? prefs.getString('udc_lang') ?? _systemLang());
       treeWidth = prefs.getDouble('tree_width');
       searchCollapsed = prefs.getBool('search_collapsed') ?? false;
@@ -122,6 +124,7 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// The language of the system when the app has it (es-MX -> es), else English.
   static String _systemLang() {
     final l = WidgetsBinding.instance.platformDispatcher.locale.languageCode;
     return uiLanguages.containsKey(l) ? l : 'en';
@@ -145,10 +148,14 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Back to the sign-in screen at once; the server is told in the background (with the old token), so an
+  /// unreachable server does not hold the screen for the seconds of its timeout.
   Future<void> logout() async {
-    await api.logout();
+    final old = api;
+    api = ApiClient(old.baseUrl);
     await _clearSession();
     notifyListeners();
+    unawaited(old.logout());
   }
 
   Future<void> _clearSession() async {
@@ -259,7 +266,23 @@ class AppState extends ChangeNotifier {
     _retry = Timer(Duration(seconds: _retryDelay), _connect);
   }
 
-  /// Loads the cancelled-notation index once (used by the tree filter). Fails silently when offline.
+  Map<String, UdcCancelInfo>? _udcCancelled;
+  List<CancelledEntry>? _udcCancelledFrom;
+
+  /// The cancelled notations (not in the current tree) as the UDC analyzer wants them; empty until
+  /// [ensureCancelledIndex] has loaded them.
+  Map<String, UdcCancelInfo> get udcCancelled {
+    final list = cancelledIndex;
+    if (list == null) return const {};
+    if (!identical(list, _udcCancelledFrom)) {
+      _udcCancelled = {for (final e in list) e.code: UdcCancelInfo(e.year, e.replacedBy, label: e.label)};
+      _udcCancelledFrom = list;
+    }
+    return _udcCancelled!;
+  }
+
+  /// Loads the cancelled-notation index once (used by the tree filter and the UDC analyzer). Fails silently when
+  /// offline.
   void ensureCancelledIndex() {
     if (cancelledIndex != null || _loadingCancelled || offline) return;
     _loadingCancelled = true;
