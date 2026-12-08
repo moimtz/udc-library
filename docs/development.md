@@ -27,7 +27,7 @@ All of them must pass before a release.
 | Server | in `server`: `.venv\Scripts\python.exe -m pytest tests -q` (needs `pip install pytest`) | 48 |
 | AI | in `ai`: `.venv\Scripts\python.exe -m unittest discover -s tests -t .` | 72 |
 | Shared (`udc_core`) | at the root: `server\.venv\Scripts\python.exe -m unittest discover -s shared/python/tests -t shared/python/tests` | 14 |
-| App | in `client\build` (after `setup.ps1`): `flutter test` and `flutter analyze` | 97 |
+| App | in `client\build` (after `setup.ps1`): `flutter test` and `flutter analyze` | 99 |
 
 Notes about the tests:
 - The app tests draw each screen at laptop and phone sizes, in English and in Spanish, with no server. Any overflow

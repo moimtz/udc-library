@@ -322,15 +322,20 @@ class ApiClient {
   Future<void> deleteUser(int id) => _json('DELETE', '/api/users/$id');
 
   // ---- file download (streamed to disk)
-  /// The item's main file, or one supplementary file when [attachmentId] is given.
+  /// The item's main file, or one supplementary file when [attachmentId] is given. [cancel] can stop it
+  /// halfway: it then throws [DownloadCancelled] and leaves nothing on disk.
   Future<void> download(int id, File dest,
-      {int? attachmentId, void Function(int received, int total)? onProgress}) async {
+      {int? attachmentId, void Function(int received, int total)? onProgress, DownloadCancel? cancel}) async {
     final path = attachmentId == null ? '/api/items/$id/file' : '/api/attachments/$attachmentId/file';
     final req = http.Request('GET', _u(path))..headers.addAll(headers);
     final part = File('${dest.path}.part');
+    // its own connection when it can be cancelled, so that closing it stops only this download
+    final client = cancel == null ? _c : http.Client();
+    cancel?._client = client;
     IOSink? sink;
     try {
-      final resp = await _c.send(req).timeout(const Duration(seconds: 30));
+      if (cancel?.cancelled ?? false) throw DownloadCancelled();
+      final resp = await client.send(req).timeout(const Duration(seconds: 30));
       if (resp.statusCode != 200) {
         throw ApiException(
             resp.statusCode,
@@ -341,6 +346,7 @@ class ApiClient {
       sink = part.openWrite();
       var got = 0;
       await for (final chunk in resp.stream) {
+        if (cancel?.cancelled ?? false) throw DownloadCancelled();
         sink.add(chunk);
         got += chunk.length;
         onProgress?.call(got, resp.contentLength ?? 0);
@@ -352,15 +358,19 @@ class ApiClient {
       await part.rename(dest.path);
     } on ApiException {
       rethrow;
-    } on TimeoutException {
-      throw ApiException(null, 'The server took too long to answer.');
-    } on IOException {
-      throw ApiException(null, _unreachable);
-    } on http.ClientException {
-      throw ApiException(null, 'The download was interrupted.');
+    } on DownloadCancelled {
+      rethrow;
+    } catch (e) {
+      // closing the connection makes the request fail: that is the cancellation, not an error
+      if (cancel?.cancelled ?? false) throw DownloadCancelled();
+      if (e is TimeoutException) throw ApiException(null, 'The server took too long to answer.');
+      if (e is IOException) throw ApiException(null, _unreachable);
+      if (e is http.ClientException) throw ApiException(null, 'The download was interrupted.');
+      rethrow;
     } finally {
       if (sink != null) await sink.close();
       if (await part.exists()) await part.delete();
+      if (!identical(client, _c)) client.close();
     }
   }
 }
@@ -375,6 +385,20 @@ class UploadCancel {
     _client?.close();
   }
 }
+
+/// Stops a download halfway (see [ApiClient.download]).
+class DownloadCancel {
+  http.Client? _client;
+  bool cancelled = false;
+
+  void cancel() {
+    cancelled = true;
+    _client?.close();
+  }
+}
+
+/// The download was stopped on purpose (DownloadCancel), not by an error.
+class DownloadCancelled implements Exception {}
 
 /// The upload was stopped on purpose (UploadCancel), not by an error.
 class UploadCancelled implements Exception {}

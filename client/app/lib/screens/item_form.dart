@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../core/actions.dart';
 import '../core/api.dart';
 import '../core/app_state.dart';
 import '../core/i18n.dart';
@@ -805,6 +806,19 @@ class _ItemFormDialogState extends State<ItemFormDialog> {
                   Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant)),
                 ]),
               ),
+              // the PDF with the system's viewer: the stored file, or the one being added from this device
+              if (_isEdit || widget.file!.path != null)
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    if (_isEdit) return openItem(context, widget.item!);
+                    final err = await launchPdf(widget.file!.path!);
+                    if (err != null && context.mounted) {
+                      toast(context, err.isEmpty ? tr('No app on this device can open PDF files.') : err, error: true);
+                    }
+                  },
+                  icon: const Icon(Icons.open_in_new, size: 16),
+                  label: Text(tr('Open')),
+                ),
             ]),
           ),
           const Divider(height: 1),

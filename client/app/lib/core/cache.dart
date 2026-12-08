@@ -93,7 +93,7 @@ class FileCache extends ChangeNotifier {
   /// Returns the local path (downloading first when needed). `stale` is true
   /// when the server was unreachable and an older saved copy was used.
   Future<({String path, bool stale})> ensure(ApiClient api, Item item,
-      {Attachment? att, void Function(int received, int total)? onProgress}) async {
+      {Attachment? att, void Function(int received, int total)? onProgress, DownloadCancel? cancel}) async {
     final key = fileKey(item, att);
     final file = att ?? item.main;
     final existing = entries[key];
@@ -104,7 +104,7 @@ class FileCache extends ChangeNotifier {
     }
     try {
       await api.download(item.id, File(pathOf(key)),
-          attachmentId: att == null || att.isMain ? null : att.id, onProgress: onProgress);
+          attachmentId: att == null || att.isMain ? null : att.id, onProgress: onProgress, cancel: cancel);
     } on ApiException catch (e) {
       if (e.isNetwork && existing != null) {
         return (path: pathOf(key), stale: true);

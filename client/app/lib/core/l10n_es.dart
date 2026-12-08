@@ -268,6 +268,7 @@ const es = <String, String>{
   // ------------------------------------------------------------------ actions (open, offline, trash, notes)
   'Could not open the PDF: {e}': 'No se pudo abrir el PDF: {e}',
   'Downloading': 'Descargando',
+  'Download cancelled.': 'Descarga cancelada.',
   'Server unreachable. Opened the copy saved on this device.':
       'Servidor no disponible. Se abrió la copia guardada en este dispositivo.',
   'This file is not saved offline.': 'Este archivo no está guardado sin conexión.',

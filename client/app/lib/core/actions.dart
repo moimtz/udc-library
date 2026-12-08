@@ -42,20 +42,44 @@ class _ProgressDialog extends StatelessWidget {
   const _ProgressDialog({required this.progress, required this.title});
 
   @override
-  Widget build(BuildContext context) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          title: Text(tr('Downloading')),
-          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
-            const SizedBox(height: 16),
-            ValueListenableBuilder<double?>(
+  // a tap outside, Back or Cancel closes it, and closing it cancels the download (see _localCopy)
+  // Spacing as in "About": 24 at the sides, 12 above and below the button row.
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Dialog(
+      insetPadding: const EdgeInsets.all(12),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+            child: Text(tr('Downloading'), style: Theme.of(context).textTheme.titleMedium),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+            child: Text(title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: kFsBody, height: 1.4, color: cs.onSurfaceVariant)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 4),
+            child: ValueListenableBuilder<double?>(
               valueListenable: progress,
               builder: (_, v, __) => LinearProgressIndicator(value: v),
             ),
-          ]),
-        ),
-      );
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 12, 24, 12),     // right edge of the button = right end of the bar
+            child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+              TextButton(
+                  style: cancelButton(context), onPressed: () => Navigator.pop(context), child: Text(tr('Cancel'))),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
 }
 
 /// Makes sure a local copy of the main file (or of [att]) exists, showing progress if a download is needed.
@@ -63,32 +87,44 @@ Future<String?> _localCopy(BuildContext context, Item item, [Attachment? att]) a
   final state = context.read<AppState>();
   final needs = !state.cache.isFresh(item, att);
   final progress = ValueNotifier<double?>(null);
+  final cancel = DownloadCancel();
   var dialogOpen = false;
   if (needs) {
     dialogOpen = true;
     showDialog(
       context: context,
-      barrierDismissible: false,
       useRootNavigator: true,
       builder: (_) => _ProgressDialog(progress: progress, title: att == null ? item.title : '${item.title}: ${att.label}'),
-    );
+    ).then((_) {
+      // closed by the person (tap outside, Back, Cancel), not by the end of the download
+      if (dialogOpen) {
+        dialogOpen = false;
+        cancel.cancel();
+      }
+    });
   }
   void closeDialog() {
-    if (dialogOpen && context.mounted) {
+    final open = dialogOpen;
+    dialogOpen = false;
+    if (open && context.mounted) {
       Navigator.of(context, rootNavigator: true).pop();
     }
-    dialogOpen = false;
   }
 
   try {
     final r = await state.cache.ensure(state.api, item,
         att: att,
+        cancel: cancel,
         onProgress: (got, total) => progress.value = total > 0 ? got / total : null);
     closeDialog();
     if (r.stale && context.mounted) {
       toast(context, tr('Server unreachable. Opened the copy saved on this device.'));
     }
     return r.path;
+  } on DownloadCancelled {
+    closeDialog();
+    if (context.mounted) toast(context, tr('Download cancelled.'));
+    return null;
   } on ApiException catch (e) {
     closeDialog();
     if (context.mounted) {
