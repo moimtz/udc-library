@@ -23,6 +23,8 @@ class Task:
     gpu_memory_gb: float = 0.0                       # what the task needs on the GPU (DEVICE_MODE auto / gpu)
     runs_on_cpu: bool = True                         # False = a GPU-only task: with the GPU busy it waits
     unload: Callable[[Any], None] | None = None      # frees what load() took (GPU memory...), if needed
+    off_gpu: Callable[[Any], None] | None = None     # auto: after each job, moves the models to the CPU (kept
+                                                     # loaded), so the GPU is held only while a job runs
     extra: dict = field(default_factory=dict)        # anything else the task wants to publish in /tasks
 
     def describe(self) -> dict:

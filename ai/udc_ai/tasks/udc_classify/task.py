@@ -162,7 +162,8 @@ def _load(options: dict) -> SimpleNamespace:
 
 
 def _unload(m) -> None:
-    """Before the models are dropped: no GPU memory left taken by the embeddings."""
+    """Before the models are dropped, and after each job in auto: the embeddings back on the CPU, no GPU memory
+    left taken."""
     emb = getattr(m.clf, "embedder", None)
     if emb is not None and hasattr(emb, "release"):
         emb.release()
@@ -181,6 +182,7 @@ TASK = Task(
     description="Reads a PDF, finds its bibliographic data and proposes UDC numbers; learns from saved ones.",
     load=_load,
     unload=_unload,
+    off_gpu=_unload,
     actions={"analyze": _act_analyze, "learn": _act_learn},
     gpu_memory_gb=float(getattr(config, "EMBEDDING_GPU_GB", 1.5)),
     runs_on_cpu=True,

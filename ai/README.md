@@ -449,9 +449,12 @@ In `auto`, the GPU counts as **busy**, and the work stays on the CPU, if any of 
 - what the task needs (`EMBEDDING_GPU_GB`) does not fit in `GPU_MAX_MEMORY_GB`, or would leave less than
   `GPU_MIN_FREE_GB` free for the owner.
 
-Three more safeguards:
+Four more safeguards:
 - In `auto` and `gpu`, the model runs in half precision (`GPU_HALF_PRECISION`), which takes half the memory.
 - In `auto`, PyTorch cannot reserve more than `GPU_MAX_MEMORY_GB`.
+- In `auto`, the GPU is held only while a job runs: when it ends, the models go back to the CPU (still loaded) and
+  the GPU memory is given back, so the owner can start a program that needs almost all of it. The next job moves
+  them to the GPU again (~1 s) if it is free.
 - With `LOW_PRIORITY = True`, the process runs at "below normal" priority on Windows, so the CPU also gives way to
   the owner's programs.
 

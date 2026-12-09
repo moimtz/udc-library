@@ -84,3 +84,29 @@ class Service(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OffTheGpuAfterEachJob(unittest.TestCase):
+    """auto: the models leave the GPU when a job ends (the owner's program may need almost all of it)."""
+
+    def run_off(self, mode, task_state="loaded"):
+        moved, released = [], []
+        task = registry.Task(name="t", description="", load=lambda o: None, actions={},
+                             off_gpu=lambda st: moved.append(st))
+        b = types.SimpleNamespace(mode=mode, release=lambda: released.append(1))
+        server._off_gpu(task, task_state, b)
+        return moved, released
+
+    def test_auto_moves_the_models_and_frees_the_memory(self):
+        self.assertEqual(self.run_off("auto"), (["loaded"], [1]))
+
+    def test_cpu_and_gpu_modes_keep_them_where_they_are(self):
+        self.assertEqual(self.run_off("cpu"), ([], []))
+        self.assertEqual(self.run_off("gpu"), ([], []))
+
+    def test_nothing_loaded_nothing_to_move(self):
+        self.assertEqual(self.run_off("auto", task_state=None), ([], []))
+
+    def test_the_classifier_task_gives_the_gpu_back(self):
+        from udc_ai.tasks.udc_classify.task import TASK
+        self.assertIsNotNone(TASK.off_gpu)

@@ -98,6 +98,18 @@ def _unload(name: str) -> None:
     print(f"[{name}] models freed after {config.SERVICE_IDLE_MINUTES:g} min without use.")
 
 
+def _off_gpu(task, state, b) -> None:
+    """auto: give the GPU back after each job. The owner's program may need almost all of it, and it may start
+    while the models wait idle; the next job moves them to the GPU again (~1 s) if it is free."""
+    if b.mode != "auto" or task is None or task.off_gpu is None or state is None:
+        return
+    try:
+        task.off_gpu(state)
+    except Exception as e:  # noqa: BLE001
+        print(f"[{task.name}] off the GPU: {e}")
+    b.release()
+
+
 def _worker(a) -> None:
     """Runs the queue. Everything that touches the models (and feedback.db) lives in this thread."""
     idle = max(0.0, float(getattr(a, "idle", config.SERVICE_IDLE_MINUTES) or 0)) * 60
@@ -150,6 +162,7 @@ def _worker(a) -> None:
         secs = round(time.time() - t0, 1)
         with S.lock:
             job.update(status=status, ended=time.time(), seconds=secs, device=b.last, **out)
+        _off_gpu(task, S.models.get(job["task"]), b)
         what = Path(payload.get("path") or payload.get("file") or "").name
         print(f"[{job['task']}/{job['kind']}] {what}  {status}  ({secs} s, {b.last})" +
               (f"  {out['error']}" if status == "error" else ""))

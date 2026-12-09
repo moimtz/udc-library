@@ -25,7 +25,7 @@ All of them must pass before a release.
 | Part | How | Count (1.2.0) |
 |---|---|---|
 | Server | in `server`: `.venv\Scripts\python.exe -m pytest tests -q` (needs `pip install pytest`) | 48 |
-| AI | in `ai`: `.venv\Scripts\python.exe -m unittest discover -s tests -t .` | 73 |
+| AI | in `ai`: `.venv\Scripts\python.exe -m unittest discover -s tests -t .` | 77 |
 | Shared (`udc_core`) | at the root: `server\.venv\Scripts\python.exe -m unittest discover -s shared/python/tests -t shared/python/tests` | 14 |
 | App | in `client\build` (after `setup.ps1`): `flutter test` and `flutter analyze` | 100 |
 
