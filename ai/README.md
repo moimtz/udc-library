@@ -68,6 +68,10 @@ To use an NVIDIA GPU, install the CUDA build of torch instead of the CPU one:
    Remove-Item -Recurse -Force $env:TEMP\tessdata_fast
    ```
    - `config.TESSDATA_DIR` uses that folder if it has `script\Latin.traineddata`; otherwise, `data\tessdata`.
+     Without `tessdata_fast` in either, it uses the first one with `eng.traineddata` (the plain install): OCR
+     still works, in `OCR_FALLBACK` (English), with no language detection. It must not be left empty: PyMuPDF
+     would then look for `tesseract` in the `PATH`, which the Windows installer does not set, and every OCR page
+     would fail.
    - With `OCR_LANGS = "auto"`, not all models are used at once, which would be slow and inaccurate:
      1. a test OCR runs with the Latin-script model;
      2. the language is detected and `<language>+eng` is used;

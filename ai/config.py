@@ -107,10 +107,21 @@ OCR_PROBE = "script/Latin"  # model for the first pass (covers every Latin-scrip
 OCR_FALLBACK = "eng"        # without tessdata_fast or a reliable detection (with tessdata_fast: script/Latin)
 OCR_DPI = 300               # render resolution for OCR
 # tessdata_fast models (every language + the script/ folder). The first folder that has them is used: the
-# Tesseract program's and, failing that, data/tessdata. None = PyMuPDF's autodetection (only what is there).
+# Tesseract program's and, failing that, data/tessdata. Without them, the first of those with English only.
 TESSERACT_EXE = r"C:\Program Files\Tesseract-OCR\tesseract.exe"   # only for OSD (detecting the script)
-TESSDATA_DIR = next((str(d) for d in (Path(TESSERACT_EXE).parent / "tessdata", DATA_DIR / "tessdata")
-                     if (d / "script" / "Latin.traineddata").exists()), None)
+def _tessdata_dir(dirs) -> str | None:
+    """The first folder with the tessdata_fast models; else the first with at least English (a plain Tesseract
+    install: OCR in OCR_FALLBACK). None only when there is no Tesseract data at all: PyMuPDF then looks for it by
+    running "tesseract" from the PATH, which fails when the installer did not add it there."""
+    dirs = [Path(d) for d in dirs]
+    for need in (Path("script") / "Latin.traineddata", Path("eng.traineddata")):
+        found = next((d for d in dirs if (d / need).exists()), None)
+        if found:
+            return str(found)
+    return None
+
+
+TESSDATA_DIR = _tessdata_dir((Path(TESSERACT_EXE).parent / "tessdata", DATA_DIR / "tessdata"))
 
 # ----------------------------------------------------- UDC classification
 # Music scores: visual detection of staves (udc_ai/documents/music.py)

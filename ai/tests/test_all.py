@@ -91,6 +91,49 @@ class TestPdfPages(unittest.TestCase):
         self.assertGreater(text_quality("Discours de la méthode, pour bien conduire sa raison"), 0.9)
         self.assertLess(text_quality("; oi ) = / — ® Le 2e. ss x Es Ée . * Fr F è [44° st: % ñ }"), 0.5)
 
+    def test_tessdata_folder_without_tessdata_fast(self):
+        """A plain Tesseract install (eng + osd, no script/ folder) is still used: otherwise PyMuPDF looks for
+        "tesseract" in the PATH, which the Windows installer does not set, and every OCR page fails."""
+        base = Path(tempfile.mkdtemp())
+        program, data = base / "program", base / "data"
+        (program / "script").mkdir(parents=True)               # the installer makes the folder, empty
+        data.mkdir()
+        self.assertIsNone(config._tessdata_dir([program, data]))           # no models at all
+        (program / "eng.traineddata").write_bytes(b"")
+        self.assertEqual(config._tessdata_dir([program, data]), str(program))
+        (data / "script").mkdir()
+        (data / "script" / "Latin.traineddata").write_bytes(b"")
+        self.assertEqual(config._tessdata_dir([program, data]), str(data))  # tessdata_fast wins wherever it is
+
+    def test_osd_survives_tesseract_messages_that_are_not_utf8(self):
+        """On Windows, Tesseract writes its warnings in the ANSI code page: reading them must not fail."""
+        import subprocess
+        import sys
+        import threading
+        from unittest import mock
+        from udc_ai.documents.pdfio import _osd_script
+
+        real_run = subprocess.run
+        child = ("import sys; sys.stderr.buffer.write(b'\\x81 Advertencia: p\\xe0gina\\n'); sys.stderr.flush(); "
+                 "print('Script: Latin'); print('Script confidence: 7.50')")
+
+        def tesseract(cmd, **kw):                   # stands in for tesseract.exe, with the same options
+            return real_run([sys.executable, "-c", child], **kw)
+
+        page = mock.Mock()
+        page.get_pixmap.return_value.save = lambda p: Path(p).write_bytes(b"png")
+        errors = []
+        old_hook = threading.excepthook
+        threading.excepthook = lambda a: errors.append(a.exc_value)   # Windows decodes in reader threads
+        try:
+            with mock.patch.object(config, "TESSERACT_EXE", sys.executable), \
+                    mock.patch.object(config, "TESSDATA_DIR", ""), mock.patch("subprocess.run", tesseract):
+                got = _osd_script(page)
+        finally:
+            threading.excepthook = old_hook
+        self.assertEqual(got, ("Latin", 7.5))
+        self.assertEqual(errors, [])
+
 
 class TestMusic(unittest.TestCase):
     """Partituras: pentagramas dibujados, plantilla por sistema y clasificación dentro de 78."""

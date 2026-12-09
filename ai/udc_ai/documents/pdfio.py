@@ -176,7 +176,9 @@ def _osd_script(page) -> tuple[str | None, float]:
         if config.TESSDATA_DIR:
             cmd += ["--tessdata-dir", config.TESSDATA_DIR]
         try:
-            out = subprocess.run(cmd, capture_output=True, text=True, timeout=60).stdout
+            # Tesseract's messages are not always UTF-8 (on Windows, the ANSI code page): never fail on them
+            out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                 timeout=60).stdout
         except Exception:  # noqa: BLE001
             return None, 0.0
     m = re.search(r"Script:\s*(\w+)\s*Script confidence:\s*([\d.]+)", out)
