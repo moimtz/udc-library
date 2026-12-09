@@ -48,20 +48,32 @@ class Embedder:
         if dev == self.device:
             return
         if dev.startswith("cuda"):
-            self.model.to(dev)
+            # Half precision on the CPU, before the copy: the fp32 weights (bge-m3: 2.1 GiB) do not fit under the
+            # auto mode's cap (GPU_MAX_MEMORY_GB) and the copy would fail half-way.
             if getattr(config, "GPU_HALF_PRECISION", True):
                 self.model.half()
+            self.device = dev               # set first: if the copy fails half-way, _to_cpu() takes it all back
+            self.model.to(dev)
         else:
-            self.model.float()
-            self.model.to("cpu")
-            if not self.fixed:
-                self.broker.release()       # devuelve la memoria de la GPU a su dueño
-        self.device = dev
+            self._to_cpu()
+
+    def _to_cpu(self) -> None:
+        """The whole model back on the CPU in fp32, and the GPU memory back to its owner."""
+        self.model.to("cpu")                # first off the card: float() there would double its memory
+        self.model.float()
+        self.device = "cpu"
+        if not self.fixed:
+            self.broker.release()
+
+    def _gpu_failed(self, e: Exception) -> None:
+        """The GPU failed (out of memory, a CUDA error): the model goes back to the CPU, which does the work."""
+        self._to_cpu()
+        self.broker.fell_back(f"the GPU failed ({type(e).__name__}): ran on the CPU")
 
     def release(self) -> None:
         """Antes de liberar el modelo: que no se quede memoria ocupada en la GPU."""
         if not self.dummy and self.device != "cpu":
-            self._move("cpu")
+            self._to_cpu()
 
     def encode(self, texts: list[str], role: str = "passage", batch_size: int = 16, progress: bool = False):
         if not texts:
@@ -73,11 +85,23 @@ class Embedder:
         # por trozos: entre uno y otro se vuelve a decidir CPU/GPU (DEVICE_MODE = auto cede la GPU a tiempo)
         chunk = max(1, int(getattr(config, "GPU_CHUNK", 64)))
         parts = []
+        gpu_ok = True                       # after a GPU failure, the rest of this call stays on the CPU
         for i in range(0, len(texts), chunk):
-            self._move(self._where())
-            parts.append(self.model.encode(texts[i:i + chunk], batch_size=batch_size, normalize_embeddings=True,
-                                           show_progress_bar=progress and len(texts) <= chunk,
-                                           convert_to_numpy=True, device=self.device))
+            dev = self._where() if gpu_ok else "cpu"
+
+            def run():
+                return self.model.encode(texts[i:i + chunk], batch_size=batch_size, normalize_embeddings=True,
+                                         show_progress_bar=progress and len(texts) <= chunk,
+                                         convert_to_numpy=True, device=self.device)
+            try:
+                self._move(dev)
+                parts.append(run())
+            except Exception as e:  # noqa: BLE001
+                if not dev.startswith("cuda"):
+                    raise
+                self._gpu_failed(e)
+                gpu_ok = False
+                parts.append(run())
             if progress and len(texts) > chunk:
                 print(f"\r  {min(i + chunk, len(texts))}/{len(texts)} ({self.device})", end="", flush=True)
         if progress and len(texts) > chunk:

@@ -130,6 +130,17 @@ class AutoOnAWindowsDesktop(unittest.TestCase):
         self.assertEqual(b.choose(1.5), "cpu")
         self.assertIn("busy (85 %)", b.status()["reason"])
 
+    def test_our_own_use_does_not_send_us_to_the_cpu(self):
+        # between two chunks of a job: our model holds 1.2 GB and the card is at 94 % because of our work
+        b = broker("auto", FakeCuda(total=12e9, free=9.7e9, ours=1.2e9), fake_nvml(util=94, pids=self.DESKTOP))
+        b.others_max_gb = 4.0
+        self.assertEqual(b.choose(1.5), "cuda:0")
+        # ...but the owner's agent loading its model during the job still sends us to the CPU, by its memory
+        b = broker("auto", FakeCuda(total=12e9, free=0.5e9, ours=1.2e9), fake_nvml(util=94, pids=self.DESKTOP))
+        b.others_max_gb = 4.0
+        self.assertEqual(b.choose(1.5), "cpu")
+        self.assertIn("another program holds", b.reason)
+
     def test_the_setting_comes_from_the_environment(self):
         import os
         from unittest import mock
@@ -192,6 +203,125 @@ class EmbedderMovesBetweenDevices(unittest.TestCase):
         self.assertEqual(released, [1])                                   # GPU memory returned when it left
         e.release()
         self.assertEqual(e.device, "cpu")
+
+
+class CappedCardModel:
+    """A model on a card with the auto mode's cap, as on a real CUDA GPU: 2.1 GiB of fp32 weights do not fit under
+    the 1.86 GiB cap (1.06 GiB in fp16 do). A failed copy leaves part of the weights on the card."""
+    FP32_GIB, CAP_GIB = 2.12, 1.86
+
+    def __init__(self, fail_encode_on_gpu=False):
+        self.dtype, self.device, self.on_card_gib = "fp32", "cpu", 0.0
+        self.fail_encode_on_gpu = fail_encode_on_gpu
+        self.ops = []
+
+    def _size(self):
+        return self.FP32_GIB if self.dtype == "fp32" else self.FP32_GIB / 2
+
+    def to(self, dev):
+        self.ops.append(f"to {dev}")
+        if dev.startswith("cuda"):
+            if self._size() > self.CAP_GIB:
+                self.on_card_gib = self.CAP_GIB             # copied up to the cap, then out of memory
+                raise RuntimeError("CUDA out of memory. Tried to allocate 16.00 MiB")
+            self.on_card_gib = self._size()
+        else:
+            self.on_card_gib = 0.0
+        self.device = dev
+
+    def half(self):
+        self.ops.append("half")
+        if self.device != "cpu" and self.on_card_gib + self._size() / 2 > self.CAP_GIB:
+            raise RuntimeError("CUDA out of memory")
+        self.dtype = "fp16"
+
+    def float(self):
+        self.ops.append("float")
+        if self.device != "cpu" and self.on_card_gib * 2 > self.CAP_GIB:   # fp32 copy made on the card
+            raise RuntimeError("CUDA out of memory")
+        self.dtype = "fp32"
+
+    def encode(self, texts, **kw):
+        import numpy as np
+        if self.fail_encode_on_gpu and kw.get("device", "cpu").startswith("cuda"):
+            raise RuntimeError("CUDA out of memory")
+        return np.ones((len(texts), 4), dtype=np.float32)
+
+
+class EmbedderOnACappedCard(unittest.TestCase):
+    """auto on a real GPU: the model must fit under GPU_MAX_MEMORY_GB, and any GPU failure ends on the CPU with no
+    GPU memory kept (the card's owner comes first)."""
+
+    def embedder(self, model, answers):
+        from udc_ai.tasks.udc_classify.embed import Embedder
+        e = Embedder.__new__(Embedder)
+        e.name, e.dummy, e.e5, e.dim, e.device, e.fixed = "fake", False, False, 4, "cpu", None
+        e.model = model
+        self.asked, self.released, self.fell = [], [], []
+        it = iter(answers)
+
+        def choose(**kw):
+            self.asked.append(1)
+            return next(it)
+        e.broker = types.SimpleNamespace(choose=choose, release=lambda: self.released.append(1),
+                                         fell_back=self.fell.append)
+        return e
+
+    def encode(self, e, n=4):
+        old = config.GPU_CHUNK
+        config.GPU_CHUNK = 2
+        try:
+            return e.encode([str(i) for i in range(n)])
+        finally:
+            config.GPU_CHUNK = old
+
+    def test_half_precision_before_the_copy_so_it_fits(self):
+        m = CappedCardModel()
+        e = self.embedder(m, ["cuda:0", "cuda:0"])
+        self.assertEqual(self.encode(e).shape, (4, 4))
+        self.assertEqual(m.ops, ["half", "to cuda:0"])
+        self.assertEqual((e.device, self.fell), ("cuda:0", []))
+        e.release()                                              # after the job: off the card first, then fp32
+        self.assertEqual(m.ops[2:], ["to cpu", "float"])
+        self.assertEqual((m.device, m.dtype, m.on_card_gib, e.device), ("cpu", "fp32", 0.0, "cpu"))
+        self.assertEqual(self.released, [1])
+
+    def test_a_failed_copy_goes_back_to_the_cpu_and_frees_the_card(self):
+        m = CappedCardModel()
+        e = self.embedder(m, ["cuda:0", "cuda:0"])
+        old = config.GPU_HALF_PRECISION
+        config.GPU_HALF_PRECISION = False                        # fp32 does not fit: the copy fails half-way
+        try:
+            self.assertEqual(self.encode(e).shape, (4, 4))       # the job still ends, on the CPU
+        finally:
+            config.GPU_HALF_PRECISION = old
+        self.assertEqual((m.device, m.on_card_gib, e.device), ("cpu", 0.0, "cpu"))
+        self.assertEqual(self.released, [1])
+        self.assertEqual(len(self.asked), 1)                     # the rest of the job did not retry the GPU
+        self.assertEqual(len(self.fell), 1)
+        self.assertIn("the GPU failed (RuntimeError): ran on the CPU", self.fell[0])
+
+    def test_a_failure_while_encoding_on_the_gpu_also_ends_on_the_cpu(self):
+        m = CappedCardModel(fail_encode_on_gpu=True)
+        e = self.embedder(m, ["cuda:0", "cuda:0"])
+        self.assertEqual(self.encode(e).shape, (4, 4))
+        self.assertEqual((m.device, m.dtype, m.on_card_gib, e.device), ("cpu", "fp32", 0.0, "cpu"))
+        self.assertEqual(len(self.fell), 1)
+
+    def test_a_cpu_failure_is_not_hidden(self):
+        m = CappedCardModel()
+        m.encode = lambda texts, **kw: (_ for _ in ()).throw(ValueError("bad text"))
+        e = self.embedder(m, ["cpu", "cpu"])
+        with self.assertRaises(ValueError):
+            self.encode(e)
+        self.assertEqual(self.fell, [])
+
+    def test_the_broker_reports_the_fall_back(self):
+        b = broker("auto", FakeCuda())
+        self.assertEqual(b.choose(1.5), "cuda:0")
+        b.fell_back("the GPU failed (OutOfMemoryError): ran on the CPU")
+        st = b.status()
+        self.assertEqual((st["device"], st["reason"]), ("cpu", "the GPU failed (OutOfMemoryError): ran on the CPU"))
 
 
 class Registry(unittest.TestCase):

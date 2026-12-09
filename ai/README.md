@@ -445,7 +445,10 @@ which mode is set, where the last piece of work ran and why.
 In `auto`, the GPU counts as **busy**, and the work stays on the CPU, if any of these happens:
 - other programs use more than `GPU_OTHERS_MAX_GB` of its memory (the Windows desktop alone uses 0.5–1.5 GB);
 - its use goes over `GPU_BUSY_UTILIZATION` %. This check needs `pip install nvidia-ml-py`; without it, only the
-  memory is checked;
+  memory is checked. The driver gives the use of the whole card, ours included, so it does not count while our
+  model is on the card (between the chunks of a job): otherwise our own work would send us to the CPU after every
+  chunk. The owner's program still shows by its memory, and between jobs we hold nothing, so each new job checks
+  the use again;
 - only with `GPU_YIELD_TO_PROCESSES = 1` (and `nvidia-ml-py`): the driver lists any other process on the card.
   It is 0 by default because on Windows the driver (WDDM) lists the desktop's own processes too (`dwm.exe`,
   `explorer.exe`, browsers), so the GPU would always count as busy. A program that really works on the card, such
@@ -454,9 +457,13 @@ In `auto`, the GPU counts as **busy**, and the work stays on the CPU, if any of 
 - what the task needs (`EMBEDDING_GPU_GB`) does not fit in `GPU_MAX_MEMORY_GB`, or would leave less than
   `GPU_MIN_FREE_GB` free for the owner.
 
-Four more safeguards:
-- In `auto` and `gpu`, the model runs in half precision (`GPU_HALF_PRECISION`), which takes half the memory.
+Five more safeguards:
+- In `auto` and `gpu`, the model runs in half precision (`GPU_HALF_PRECISION`), which takes half the memory. It is
+  converted on the CPU before it is copied to the card, and copied off the card before it goes back to full
+  precision: bge-m3 takes 2.1 GiB in full precision, more than the default cap (1.06 GiB in half).
 - In `auto`, PyTorch cannot reserve more than `GPU_MAX_MEMORY_GB`.
+- If the work fails on the GPU (out of memory, a CUDA error), the model goes back to the CPU, the GPU memory is
+  given back and the job ends on the CPU. `/health` says so ("the GPU failed (...): ran on the CPU").
 - In `auto`, the GPU is held only while a job runs: when it ends, the models go back to the CPU (still loaded) and
   the GPU memory is given back, so the owner can start a program that needs almost all of it. The next job moves
   them to the GPU again (~1 s) if it is free.

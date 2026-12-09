@@ -8,7 +8,7 @@ DEVICE_MODE (config.py, or the environment variable UDC_AI_DEVICE):
         Before each piece of work (each chunk of texts) the broker looks at the card:
           - other programs hold more than GPU_OTHERS_MAX_GB of its memory (or, with GPU_YIELD_TO_PROCESSES = 1,
             the driver lists any other process on it), or
-          - it is busier than GPU_BUSY_UTILIZATION %, or
+          - it is busier than GPU_BUSY_UTILIZATION % (not counted while our own model is on it: that use is ours), or
           - there is not enough free memory for the task (+ GPU_MIN_FREE_GB of margin)
         -> that piece runs on the CPU. When the GPU is free again, the next piece goes back to it.
         So the owner's programs always get the card first: at most one short chunk of ours runs on it
@@ -122,7 +122,10 @@ class DeviceBroker:
                            f"GPU_YIELD_TO_PROCESSES = 1)")
         if c.get("others_gb", 0) > self.others_max_gb:
             return False, f"another program holds {c['others_gb']:.1f} GB of the GPU"
-        if c.get("utilization", 0) > self.busy_util:
+        # The utilization is the whole card's, ours included: while our model is on the card (between chunks of a
+        # job) it is mostly our own work, so it does not count. The owner's agent still shows by its memory (above),
+        # and between jobs we hold nothing (off_gpu), so the next job checks the utilization again.
+        if c.get("utilization", 0) > self.busy_util and c.get("ours_gb", 0) < 0.01:
             return False, f"the GPU is busy ({c['utilization']} %)"
         if need_gb > self.max_gb:
             return False, f"the task needs {need_gb:.1f} GB, more than GPU_MAX_MEMORY_GB ({self.max_gb:g})"
@@ -149,6 +152,12 @@ class DeviceBroker:
                 print(f"[device] {dev}: {why}", file=sys.stderr)
             self.last, self.reason = dev, why
             return dev
+
+    def fell_back(self, why: str) -> None:
+        """A task's GPU work failed and it moved to the CPU: /health and the log say so."""
+        with self.lock:
+            self.last, self.reason = "cpu", why
+        print(f"[device] cpu: {why}", file=sys.stderr)
 
     def _cap(self) -> None:
         """auto: PyTorch never reserves more than GPU_MAX_MEMORY_GB of the card."""
