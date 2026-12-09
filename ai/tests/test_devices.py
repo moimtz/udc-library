@@ -75,8 +75,11 @@ class DeviceModes(unittest.TestCase):
     def test_auto_gives_way_to_other_programs(self):
         # another program holds 3 GB of the card
         self.assertEqual(broker("auto", FakeCuda(free=5e9)).choose(1.5), "cpu")
-        # a process listed by the driver
-        self.assertEqual(broker("auto", FakeCuda(), fake_nvml(pids=[1234])).choose(1.5), "cpu")
+        # a process listed by the driver, when asked to give way to any (GPU_YIELD_TO_PROCESSES = 1)
+        b = broker("auto", FakeCuda(), fake_nvml(pids=[1234]))
+        b.yield_to_processes = True
+        self.assertEqual(b.choose(1.5), "cpu")
+        self.assertIn("process 1234", b.reason)
         # the card is busy
         self.assertEqual(broker("auto", FakeCuda(), fake_nvml(util=60)).choose(1.5), "cpu")
         # our own memory does not count as "others"
@@ -98,6 +101,41 @@ class DeviceModes(unittest.TestCase):
         self.assertEqual(st["device"], "cpu")
         self.assertIn("another program", st["reason"])
         self.assertEqual(st["gpu"]["name"], "Fake GPU")
+
+
+class AutoOnAWindowsDesktop(unittest.TestCase):
+    """On Windows (WDDM) NVML lists every process that draws on the card (dwm.exe, explorer, browsers...): auto
+    decides by memory and use, not by that list. Default GPU_YIELD_TO_PROCESSES = 0."""
+    DESKTOP = [1692, 4410, 5120, 7788, 9004]        # dwm.exe and other desktop processes, no compute work
+
+    def test_only_the_desktop_on_the_card_uses_the_gpu(self):
+        # 12 GB card, the desktop holds ~1.1 GB (below GPU_OTHERS_MAX_GB = 4), 0 % use: as seen on the server
+        b = broker("auto", FakeCuda(total=12e9, free=10.9e9), fake_nvml(util=0, pids=self.DESKTOP))
+        b.others_max_gb = 4.0
+        self.assertFalse(b.yield_to_processes)
+        self.assertEqual(b.choose(1.5), "cuda:0")
+        self.assertEqual(b.reason, "the GPU is free")
+        self.assertEqual(b.status()["gpu"]["other_processes"], len(self.DESKTOP))   # a count, not 40 pids
+
+    def test_others_memory_over_the_limit_goes_to_the_cpu(self):
+        # the owner's agent loaded: ~10.5 GB of the 12
+        b = broker("auto", FakeCuda(total=12e9, free=1.5e9), fake_nvml(util=0, pids=self.DESKTOP))
+        b.others_max_gb = 4.0
+        self.assertEqual(b.choose(1.5), "cpu")
+        self.assertIn("another program holds 10.5 GB", b.status()["reason"])
+
+    def test_high_use_goes_to_the_cpu(self):
+        b = broker("auto", FakeCuda(total=12e9, free=10.9e9), fake_nvml(util=85, pids=self.DESKTOP))
+        b.others_max_gb = 4.0
+        self.assertEqual(b.choose(1.5), "cpu")
+        self.assertIn("busy (85 %)", b.status()["reason"])
+
+    def test_the_setting_comes_from_the_environment(self):
+        import os
+        from unittest import mock
+        self.assertEqual(config.GPU_YIELD_TO_PROCESSES, 0)
+        with mock.patch.dict(os.environ, {"UDC_AI_GPU_YIELD_TO_PROCESSES": "1"}):
+            self.assertEqual(config._env_number("UDC_AI_GPU_YIELD_TO_PROCESSES", 0), 1)
 
 
 class GpuLimitsFromTheEnvironment(unittest.TestCase):

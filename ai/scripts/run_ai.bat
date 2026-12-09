@@ -24,6 +24,9 @@ rem   the most GPU memory the AI takes
 set UDC_AI_GPU_MAX_MEMORY_GB=
 rem   % of GPU use by others above which the GPU counts as busy
 set UDC_AI_GPU_BUSY_UTILIZATION=
+rem   1 = also give way to any other process on the card; leave it empty (0) on Windows,
+rem   where the desktop's own processes (dwm.exe...) are always listed
+set UDC_AI_GPU_YIELD_TO_PROCESSES=
 rem This PC's own values go in scripts\run_ai.local.bat (not in git, so "git pull" never clashes with them):
 rem the same "set ..." lines, which win over the ones above.
 if exist "%~dp0run_ai.local.bat" call "%~dp0run_ai.local.bat"

@@ -6,7 +6,8 @@ DEVICE_MODE (config.py, or the environment variable UDC_AI_DEVICE):
 
   auto  Use the GPU only while nobody else is using it, and never more than GPU_MAX_MEMORY_GB of it.
         Before each piece of work (each chunk of texts) the broker looks at the card:
-          - another program is using it (its memory, or a process listed by the driver), or
+          - other programs hold more than GPU_OTHERS_MAX_GB of its memory (or, with GPU_YIELD_TO_PROCESSES = 1,
+            the driver lists any other process on it), or
           - it is busier than GPU_BUSY_UTILIZATION %, or
           - there is not enough free memory for the task (+ GPU_MIN_FREE_GB of margin)
         -> that piece runs on the CPU. When the GPU is free again, the next piece goes back to it.
@@ -48,6 +49,7 @@ class DeviceBroker:
         self.busy_util = float(getattr(config, "GPU_BUSY_UTILIZATION", 10))
         self.min_free_gb = float(getattr(config, "GPU_MIN_FREE_GB", 1.0))
         self.others_max_gb = float(getattr(config, "GPU_OTHERS_MAX_GB", 1.0))
+        self.yield_to_processes = bool(getattr(config, "GPU_YIELD_TO_PROCESSES", 0))
         self.lock = threading.Lock()
         self.last = "cpu"          # the device of the last decision
         self.reason = "not checked yet"
@@ -114,8 +116,10 @@ class DeviceBroker:
         c = self.card()
         if not c.get("available"):
             return False, "no CUDA GPU (or PyTorch without CUDA)"
-        if c.get("other_processes"):
-            return False, f"another program is using the GPU (process {c['other_processes'][0]})"
+        # on Windows (WDDM) this list has the desktop's processes too: used only when asked (GPU_YIELD_TO_PROCESSES)
+        if self.yield_to_processes and c.get("other_processes"):
+            return False, (f"another process is on the GPU (process {c['other_processes'][0]}; "
+                           f"GPU_YIELD_TO_PROCESSES = 1)")
         if c.get("others_gb", 0) > self.others_max_gb:
             return False, f"another program holds {c['others_gb']:.1f} GB of the GPU"
         if c.get("utilization", 0) > self.busy_util:
@@ -169,6 +173,8 @@ class DeviceBroker:
         if self.mode != "cpu":
             c = self.card()
             out["gpu"] = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in c.items()}
+            if "other_processes" in c:          # on Windows, dozens of desktop processes: just how many
+                out["gpu"]["other_processes"] = len(c["other_processes"])
         return out
 
 

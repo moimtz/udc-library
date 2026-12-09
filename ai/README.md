@@ -444,8 +444,13 @@ which mode is set, where the last piece of work ran and why.
 
 In `auto`, the GPU counts as **busy**, and the work stays on the CPU, if any of these happens:
 - other programs use more than `GPU_OTHERS_MAX_GB` of its memory (the Windows desktop alone uses 0.5–1.5 GB);
-- the driver lists another compute process on the card, or its use goes over `GPU_BUSY_UTILIZATION` %. These two
-  checks need `pip install nvidia-ml-py`; without it, only the memory is checked;
+- its use goes over `GPU_BUSY_UTILIZATION` %. This check needs `pip install nvidia-ml-py`; without it, only the
+  memory is checked;
+- only with `GPU_YIELD_TO_PROCESSES = 1` (and `nvidia-ml-py`): the driver lists any other process on the card.
+  It is 0 by default because on Windows the driver (WDDM) lists the desktop's own processes too (`dwm.exe`,
+  `explorer.exe`, browsers), so the GPU would always count as busy. A program that really works on the card, such
+  as an LLM, takes memory and use, and the two checks above catch it. On a Linux server without a desktop, 1 makes
+  `auto` give way to any other compute program, even a small one;
 - what the task needs (`EMBEDDING_GPU_GB`) does not fit in `GPU_MAX_MEMORY_GB`, or would leave less than
   `GPU_MIN_FREE_GB` free for the owner.
 
@@ -470,8 +475,8 @@ Four more safeguards:
 
 Set these values in `scripts\run_ai.local.bat`, not in `config.py` or `run_ai.bat` (both in git), so a `git pull`
 on the server never clashes with them. Each `GPU_*` value has its variable: `UDC_AI_GPU_OTHERS_MAX_GB`,
-`UDC_AI_GPU_MIN_FREE_GB`, `UDC_AI_GPU_MAX_MEMORY_GB`, `UDC_AI_GPU_BUSY_UTILIZATION`. Left empty, the value in
-`config.py` applies.
+`UDC_AI_GPU_MIN_FREE_GB`, `UDC_AI_GPU_MAX_MEMORY_GB`, `UDC_AI_GPU_BUSY_UTILIZATION`,
+`UDC_AI_GPU_YIELD_TO_PROCESSES`. Left empty, the value in `config.py` applies.
 
 The current values are provisional until they are measured on the real PC.
 

@@ -49,6 +49,10 @@ GPU_BUSY_UTILIZATION = 10      # auto: above this % of use by others, the GPU co
 GPU_MIN_FREE_GB = 1.0          # auto: memory always left free for the owner, besides ours
 GPU_OTHERS_MAX_GB = 1.0        # auto: if other programs use more than this, the GPU is in use. The Windows desktop alone
                                # takes ~0.5-1.5 GB: tune it to what nvidia-smi shows with the PC idle
+GPU_YIELD_TO_PROCESSES = 0     # auto: 1 = also give way to any other process the driver lists on the card (needs
+                               # nvidia-ml-py). Leave 0 on Windows: there the driver (WDDM) lists the desktop too
+                               # (dwm.exe, browsers...), so the GPU would always count as busy. The memory and use
+                               # checks above already catch a program that really works on the card
 
 
 def _env_number(name: str, default):
@@ -69,6 +73,7 @@ GPU_MAX_MEMORY_GB = _env_number("UDC_AI_GPU_MAX_MEMORY_GB", GPU_MAX_MEMORY_GB)
 GPU_BUSY_UTILIZATION = _env_number("UDC_AI_GPU_BUSY_UTILIZATION", GPU_BUSY_UTILIZATION)
 GPU_MIN_FREE_GB = _env_number("UDC_AI_GPU_MIN_FREE_GB", GPU_MIN_FREE_GB)
 GPU_OTHERS_MAX_GB = _env_number("UDC_AI_GPU_OTHERS_MAX_GB", GPU_OTHERS_MAX_GB)
+GPU_YIELD_TO_PROCESSES = _env_number("UDC_AI_GPU_YIELD_TO_PROCESSES", GPU_YIELD_TO_PROCESSES)
 GPU_CHUNK = 64                 # texts per chunk: CPU/GPU is decided again between chunks (smaller = gives way sooner)
 GPU_HALF_PRECISION = True      # on the GPU, half precision (fp16): half the memory, the same practical result
 EMBEDDING_GPU_GB = 1.5         # GPU memory the embedding model needs
