@@ -185,13 +185,15 @@ Memory use:
 
 ### 2.3 CPU or GPU
 
-Choose with `DEVICE_MODE` in `ai\config.py`, or with `set UDC_AI_DEVICE=...` in `run_ai.bat`:
+Choose with `set UDC_AI_DEVICE=...` in `ai\scripts\run_ai.local.bat`, a file you create (not in git, so `git pull`
+never clashes with it; `run_ai.bat` calls it and its settings block lists every variable):
 - `cpu` (default): never uses the graphics card.
 - `auto`: uses the GPU only while nobody else does, with a memory cap. It is meant for a shared PC whose owner has
   priority.
 - `gpu`: uses the GPU whenever there is one.
 
-`auto` and `gpu` need PyTorch with CUDA. Details in `ai\README.md`, "CPU or GPU".
+`auto` and `gpu` need PyTorch with CUDA. The same file takes the limits of `auto` (`UDC_AI_GPU_...`), to tune with what
+`nvidia-smi` shows on that PC. Details in `ai\README.md`, "CPU or GPU".
 
 ---
 

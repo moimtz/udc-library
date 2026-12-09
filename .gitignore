@@ -11,6 +11,7 @@ TODO.md
 
 # --- Local notes for Claude Code (folders of this PC) ---
 CLAUDE.local.md
+*.local.md
 
 # --- Class material about the project (slides, study notes): personal, not part of the app ---
 presentation-material/
@@ -37,6 +38,8 @@ ai/data/tessdata/
 # logs of the start-up tasks (run_server.bat / run_ai.bat)
 server/logs/
 ai/logs/
+# this PC's own AI settings (CPU/GPU), called by run_ai.bat
+ai/scripts/run_ai.local.bat
 
 # --- Server runtime data (database, uploaded PDFs, covers, backups) ---
 server/data/

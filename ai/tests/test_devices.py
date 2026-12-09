@@ -100,6 +100,22 @@ class DeviceModes(unittest.TestCase):
         self.assertEqual(st["gpu"]["name"], "Fake GPU")
 
 
+class GpuLimitsFromTheEnvironment(unittest.TestCase):
+    """run_ai.bat sets UDC_AI_GPU_*: the PC's tuning, without editing the tracked config.py."""
+
+    def test_a_set_variable_wins_and_an_empty_one_keeps_the_default(self):
+        import os
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"UDC_AI_GPU_OTHERS_MAX_GB": "2.5", "UDC_AI_GPU_BUSY_UTILIZATION": "25",
+                                          "UDC_AI_GPU_MIN_FREE_GB": ""}):
+            self.assertEqual(config._env_number("UDC_AI_GPU_OTHERS_MAX_GB", 1.0), 2.5)
+            self.assertEqual(config._env_number("UDC_AI_GPU_BUSY_UTILIZATION", 10), 25)
+            self.assertIsInstance(config._env_number("UDC_AI_GPU_BUSY_UTILIZATION", 10), int)
+            self.assertEqual(config._env_number("UDC_AI_GPU_MIN_FREE_GB", 1.0), 1.0)
+        with mock.patch.dict(os.environ, {"UDC_AI_GPU_MAX_MEMORY_GB": "lots"}):
+            self.assertEqual(config._env_number("UDC_AI_GPU_MAX_MEMORY_GB", 2.0), 2.0)   # not a number: ignored
+
+
 class EmbedderMovesBetweenDevices(unittest.TestCase):
     def test_chunks_follow_the_broker(self):
         from udc_ai.tasks.udc_classify.embed import Embedder

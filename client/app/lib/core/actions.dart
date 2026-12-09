@@ -43,7 +43,7 @@ class _ProgressDialog extends StatelessWidget {
 
   @override
   // a tap outside, Back or Cancel closes it, and closing it cancels the download (see _localCopy)
-  // Spacing as in "About": 24 at the sides, 12 above and below the button row.
+  // Spacing as in "About": 24 at the sides, 20 at the top and at the bottom.
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Dialog(
@@ -69,8 +69,9 @@ class _ProgressDialog extends StatelessWidget {
               builder: (_, v, __) => LinearProgressIndicator(value: v),
             ),
           ),
+          // the button's right edge lines up with the end of the bar; 20 below, as above the title
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 12, 24, 12),     // right edge of the button = right end of the bar
+            padding: const EdgeInsets.fromLTRB(24, 12, 24, 20),
             child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
               TextButton(
                   style: cancelButton(context), onPressed: () => Navigator.pop(context), child: Text(tr('Cancel'))),

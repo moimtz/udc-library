@@ -432,8 +432,8 @@ retrains the reranker. Re-running replaces, never duplicates.
 
 ## 5.1 CPU or GPU
 
-Set `DEVICE_MODE` in `config.py`, or the `UDC_AI_DEVICE` environment variable (in `scripts\run_ai.bat`:
-`set UDC_AI_DEVICE=auto`). The choice is made by `udc_ai/service/devices.py`. `GET /health` reports in `device`
+Set it with `set UDC_AI_DEVICE=auto` in `scripts\run_ai.local.bat`, a file of your own that `run_ai.bat` calls
+(not in git, so `git pull` never clashes with it). The settings block of `run_ai.bat` shows every variable. The choice is made by `udc_ai/service/devices.py`. `GET /health` reports in `device`
 which mode is set, where the last piece of work ran and why.
 
 | Mode | What it does | For |
@@ -464,6 +464,11 @@ Three more safeguards:
 **Tuning `auto`** on the real PC:
 1. Run `nvidia-smi` with the owner's program off, then on, and look at the memory used and the processes.
 2. Set `GPU_OTHERS_MAX_GB` between what the desktop uses alone and what it uses with the owner's program working.
+
+Set these values in `scripts\run_ai.local.bat`, not in `config.py` or `run_ai.bat` (both in git), so a `git pull`
+on the server never clashes with them. Each `GPU_*` value has its variable: `UDC_AI_GPU_OTHERS_MAX_GB`,
+`UDC_AI_GPU_MIN_FREE_GB`, `UDC_AI_GPU_MAX_MEMORY_GB`, `UDC_AI_GPU_BUSY_UTILIZATION`. Left empty, the value in
+`config.py` applies.
 
 The current values are provisional until they are measured on the real PC.
 

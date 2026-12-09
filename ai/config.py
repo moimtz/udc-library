@@ -10,6 +10,7 @@ Almost everything you may want to tune is in this file:
   5. LANG_UDC / TERRITORY_UDC / PLACE_ALIASES -> exceptions for languages and places (the rest comes from CLDR).
   6. Classification thresholds and weights (to be calibrated with real data).
 """
+import os
 from pathlib import Path
 
 # ----------------------------------------------------------------- paths
@@ -48,6 +49,26 @@ GPU_BUSY_UTILIZATION = 10      # auto: above this % of use by others, the GPU co
 GPU_MIN_FREE_GB = 1.0          # auto: memory always left free for the owner, besides ours
 GPU_OTHERS_MAX_GB = 1.0        # auto: if other programs use more than this, the GPU is in use. The Windows desktop alone
                                # takes ~0.5-1.5 GB: tune it to what nvidia-smi shows with the PC idle
+
+
+def _env_number(name: str, default):
+    """A number from the environment (set in scripts\\run_ai.bat on the server), else the default above: the PC's
+    own tuning stays out of this tracked file."""
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return type(default)(float(raw)) if isinstance(default, int) else float(raw)
+    except ValueError:
+        print(f"Ignoring {name}={raw!r}: not a number.")
+        return default
+
+
+GPU_INDEX = _env_number("UDC_AI_GPU_INDEX", GPU_INDEX)
+GPU_MAX_MEMORY_GB = _env_number("UDC_AI_GPU_MAX_MEMORY_GB", GPU_MAX_MEMORY_GB)
+GPU_BUSY_UTILIZATION = _env_number("UDC_AI_GPU_BUSY_UTILIZATION", GPU_BUSY_UTILIZATION)
+GPU_MIN_FREE_GB = _env_number("UDC_AI_GPU_MIN_FREE_GB", GPU_MIN_FREE_GB)
+GPU_OTHERS_MAX_GB = _env_number("UDC_AI_GPU_OTHERS_MAX_GB", GPU_OTHERS_MAX_GB)
 GPU_CHUNK = 64                 # texts per chunk: CPU/GPU is decided again between chunks (smaller = gives way sooner)
 GPU_HALF_PRECISION = True      # on the GPU, half precision (fp16): half the memory, the same practical result
 EMBEDDING_GPU_GB = 1.5         # GPU memory the embedding model needs

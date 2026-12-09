@@ -9,6 +9,26 @@ rem (ai\logs\ai.log.old keeps the previous 10 MB).
 rem work in the ai folder (this script lives in ai\scripts)
 cd /d "%~dp0.."
 
+rem ---- Settings you may want to change ---------------------------------
+rem Where the work runs (see ai\README.md, "CPU or GPU"):
+rem   cpu   never use the graphics card (default).
+rem   auto  use the GPU only while nobody else does; needs PyTorch with CUDA and nvidia-ml-py.
+rem   gpu   use the GPU whenever there is one.
+set UDC_AI_DEVICE=cpu
+rem For auto: tune with what nvidia-smi shows on this PC (empty = the value in ai\config.py).
+rem   memory other programs may use before the GPU counts as busy (desktop alone: ~0.5-1.5 GB)
+set UDC_AI_GPU_OTHERS_MAX_GB=
+rem   memory always left free for the PC's owner, besides ours
+set UDC_AI_GPU_MIN_FREE_GB=
+rem   the most GPU memory the AI takes
+set UDC_AI_GPU_MAX_MEMORY_GB=
+rem   % of GPU use by others above which the GPU counts as busy
+set UDC_AI_GPU_BUSY_UTILIZATION=
+rem This PC's own values go in scripts\run_ai.local.bat (not in git, so "git pull" never clashes with them):
+rem the same "set ..." lines, which win over the ones above.
+if exist "%~dp0run_ai.local.bat" call "%~dp0run_ai.local.bat"
+rem ----------------------------------------------------------------------
+
 set PYTHONUTF8=1
 set PYTHONUNBUFFERED=1
 rem the shared code (UDC notation and syntax) lives in shared\python

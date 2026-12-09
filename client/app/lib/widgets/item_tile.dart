@@ -85,7 +85,7 @@ class ItemTile extends StatelessWidget {
         InkWell(
           onTap: () => s.toggleItem(item.id),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(6, 8, 8, 8),
+            padding: const EdgeInsets.fromLTRB(6, 8, (_kMarkSlot - _kMarkIcon) / 2, 8),
             child: Row(children: [
               SmallCheckbox(value: s.selectedIds.contains(item.id), onChanged: (_) => s.toggleSelected(item.id)),
               const SizedBox(width: 10),
@@ -119,17 +119,16 @@ class ItemTile extends StatelessWidget {
                   ]),
                 ]),
               ),
+              // the marks at the right, evenly spaced like the icons of a search box: same size, same slot, and
+              // the last one as far from the edge as from its neighbour (see the row's right padding)
               if (item.hasUnconfirmed)
-                Tooltip(
-                    message: tr('Has values suggested automatically that nobody has confirmed'),
-                    child: Icon(Icons.auto_awesome, size: 16, color: cs.tertiary)),
+                _TileMark(Icons.auto_awesome, cs.tertiary,
+                    tip: tr('Has values suggested automatically that nobody has confirmed')),
               if (pinned)
-                Tooltip(message: tr('Kept offline'), child: Icon(Icons.offline_pin, size: 16, color: cs.primary))
+                _TileMark(Icons.offline_pin, cs.primary, tip: tr('Kept offline'))
               else if (cached)
-                Tooltip(
-                    message: tr('Saved on this device'),
-                    child: Icon(Icons.download_done, size: 16, color: cs.onSurfaceVariant)),
-              Icon(open ? Icons.expand_less : Icons.expand_more, color: cs.onSurfaceVariant),
+                _TileMark(Icons.download_done, cs.onSurfaceVariant, tip: tr('Saved on this device')),
+              _TileMark(open ? Icons.expand_less : Icons.expand_more, cs.onSurfaceVariant),
             ]),
           ),
         ),
@@ -140,6 +139,23 @@ class ItemTile extends StatelessWidget {
         ),
       ]),
     );
+  }
+}
+
+const _kMarkIcon = 18.0;
+const _kMarkSlot = 24.0;
+
+/// A mark at the right of a result (not confirmed, saved on this device, unfold): centred in a fixed slot.
+class _TileMark extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String? tip;
+  const _TileMark(this.icon, this.color, {this.tip});
+
+  @override
+  Widget build(BuildContext context) {
+    final w = SizedBox(width: _kMarkSlot, child: Center(child: Icon(icon, size: _kMarkIcon, color: color)));
+    return tip == null ? w : Tooltip(message: tip!, child: w);
   }
 }
 

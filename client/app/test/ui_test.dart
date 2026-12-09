@@ -1511,4 +1511,21 @@ void main() {
     }
     expect(t.takeException(), isNull);
   });
+
+  testWidgets('result marks evenly spaced, like the icons of a search box', (t) async {
+    await setSize(t, const Size(1366, 900));
+    final s = await makeState();
+    final j = Map<String, dynamic>.from(sampleItem(1).raw);
+    j['udc'] = [
+      {'notation': '004.8', 'source': 'ai', 'confirmed': false}
+    ];
+    await t.pumpWidget(app(s, Scaffold(body: ItemTile(item: Item.fromJson(j)))));
+    await t.pump();
+    final star = t.getRect(find.byIcon(Icons.auto_awesome));
+    final arrow = t.getRect(find.byIcon(Icons.expand_more));
+    final edge = t.getRect(find.byType(InkWell).first).right; // the card's visible edge (its margin is outside)
+    expect(star.size, arrow.size);
+    expect(arrow.left - star.right, closeTo(edge - arrow.right, 1));
+    expect(t.takeException(), isNull);
+  });
 }
