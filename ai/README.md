@@ -438,7 +438,8 @@ retrains the reranker. Re-running replaces, never duplicates.
 
 Set it with `set UDC_AI_DEVICE=auto` in `scripts\run_ai.local.bat`, a file of your own that `run_ai.bat` calls
 (not in git, so `git pull` never clashes with it). The settings block of `run_ai.bat` shows every variable. The choice is made by `udc_ai/service/devices.py`. `GET /health` reports in `device`
-which mode is set, where the last piece of work ran and why.
+which mode is set, where the last piece of work ran and why. In `auto` and `gpu` the service starts CUDA before it
+says it is ready (5 s or more), so that `/health` answers at once: the library server waits only 1.5 s for it.
 
 | Mode | What it does | For |
 |---|---|---|

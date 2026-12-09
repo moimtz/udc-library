@@ -123,8 +123,9 @@ def _worker(a) -> None:
         S.error = f"{type(e).__name__}: {e}"
         print("The AI service could not start:", S.error)
         return
-    S.ready = True
     b = devices.broker()
+    b.status()   # in auto and gpu this starts CUDA (5 s or more) now, so the first /health answers at once
+    S.ready = True
     print(f"AI service ready: {', '.join(tasks)}. Device mode: {b.mode}." +
           (f" Models load with the first job and are freed after {idle / 60:g} min without use." if idle else ""))
     while True:
