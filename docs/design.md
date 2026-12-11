@@ -79,6 +79,16 @@ API is described in [shared/contracts/api.md](../shared/contracts/api.md).
 - **Files**: they go in `attachments`.
   - Each item has one main file, which gives the cover.
   - It can also have labelled supplementary files: PDF only for now, counted in `BUDC_MAX_STORAGE_GB`.
+- **Extra**: a `longtext` field like any other. Its `Variable: value` lines are read when exporting and citing
+  (`Type: musical_score`, `DOI: ...` in types with no DOI field); otherwise it is free text, and no automatic
+  process rewrites it.
+- **Citation key**: Zotero's `citationKey` is `items.citekey` (also the base of the file names), so the field is
+  hidden in the form to avoid two keys.
+- **Duplicates**: when an item or a file is added, the server looks, in this order, for the same file (`sha256` of
+  any attachment, also in the trash), the same DOI (field or `DOI:` in Extra) or ISBN, and a very similar title
+  with the same first creator and year.
+- **Out of scope for now**: authority control of people (the same author across items), collections and a
+  per-field change history.
 
 ## The UDC tree in the database
 
